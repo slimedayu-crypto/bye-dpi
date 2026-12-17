@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-mkdir -p build/device
+# Keep avdmanager and the emulator on one explicit SDK state directory.
+export ANDROID_USER_HOME="${RUNNER_TEMP:-$PWD/build}/luma-android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p build/device "$ANDROID_AVD_HOME"
 if ! test -w /dev/kvm; then
     sudo setfacl -m "u:$USER:rw" /dev/kvm
 fi
-echo no | avdmanager create avd -n LumaCheck -k 'system-images;android-33;aosp_atd;x86_64' --force
+echo no | avdmanager create avd -n LumaCheck -k 'system-images;android-33;aosp_atd;x86_64' --force -p "$ANDROID_AVD_HOME/LumaCheck.avd"
+test -s "$ANDROID_AVD_HOME/LumaCheck.avd/config.ini"
+if [[ ! -s "$ANDROID_AVD_HOME/LumaCheck.ini" ]]; then
+    printf 'avd.ini.encoding=UTF-8\npath=%s/LumaCheck.avd\ntarget=android-33\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/LumaCheck.ini"
+fi
+emulator -list-avds | grep -w LumaCheck
 emulator -avd LumaCheck -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot > build/device/emulator.log 2>&1 &
 pid=$!
 finish() {

@@ -15,20 +15,32 @@ import java.util.*;
 import java.util.concurrent.atomic.*;
 
 public class DeviceTest {
+    private static InetAddress localV4() throws Exception {
+        // lwIP does not route a packet addressed to 127.0.0.1 on a TUN interface.
+        // Both ends still stay on this emulator. No public destination is used.
+        for (NetworkInterface net:Collections.list(NetworkInterface.getNetworkInterfaces())) {
+            if (!net.isUp() || net.isLoopback()) continue;
+            for (InetAddress ip:Collections.list(net.getInetAddresses())) {
+                if (ip instanceof Inet4Address && !ip.isLoopbackAddress() && !ip.isLinkLocalAddress()) return ip;
+            }
+        }
+        throw new IllegalStateException("Emulator needs a local IPv4 interface");
+    }
+
     @Test public void nativePacketRoundTripAndRestart() throws Exception {
         for (int i=0;i<2;i++) {
             ParcelFileDescriptor[] pair=ParcelFileDescriptor.createSocketPair();
             AtomicBoolean died=new AtomicBoolean();
             try (ParcelFileDescriptor app=pair[0]; ParcelFileDescriptor tun=pair[1];
-                 DatagramSocket endpoint=new DatagramSocket(0,InetAddress.getByName(Relay.LOOP));
+                 DatagramSocket endpoint=new DatagramSocket(0,localV4());
                  Relay relay=new Relay(0,"testpass",Strategy.CENTER,false,true,Dns.SYSTEM,443,s->died.set(true))) {
                 Os.fcntlInt(tun.getFileDescriptor(),OsConstants.F_SETFL,OsConstants.O_NONBLOCK);
                 try (Tunnel tunnel=new Tunnel(tun.getFd(),relay.port,relay.password,()->died.set(true))) {
                     tunnel.awaitReady();
                     endpoint.setSoTimeout(4000);
-                    // Synthetic IPv4 datagram on an isolated descriptor. Only loopback receives it.
+                    // Synthetic IPv4 datagram on an isolated descriptor. The receiver is on this device.
                     byte[] data=ByteBuffer.allocate(32).putInt(0x45000020).putInt(0).putInt(0x40110000)
-                            .putInt(0x0aa20001).putInt(0x7f000001).putShort((short)30503)
+                            .putInt(0x0aa20001).put(endpoint.getLocalAddress().getAddress()).putShort((short)30503)
                             .putShort((short)endpoint.getLocalPort()).putShort((short)12).putShort((short)0)
                             .putInt(0x4c756d61).array();
                     int sum=0;
