@@ -8,7 +8,7 @@ mkdir -p build/device "$ANDROID_AVD_HOME"
 if ! test -w /dev/kvm; then
     sudo setfacl -m "u:$USER:rw" /dev/kvm
 fi
-echo no | avdmanager create avd -n LumaCheck -k 'system-images;android-33;aosp_atd;x86_64' --force -p "$ANDROID_AVD_HOME/LumaCheck.avd"
+echo no | avdmanager create avd --device pixel_4 -n LumaCheck -k 'system-images;android-33;google_apis;x86_64' --force -p "$ANDROID_AVD_HOME/LumaCheck.avd"
 test -s "$ANDROID_AVD_HOME/LumaCheck.avd/config.ini"
 if [[ ! -s "$ANDROID_AVD_HOME/LumaCheck.ini" ]]; then
     printf 'avd.ini.encoding=UTF-8\npath=%s/LumaCheck.avd\ntarget=android-33\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/LumaCheck.ini"
@@ -31,6 +31,8 @@ for attempt in {1..75}; do
 done
 timeout 5 adb get-state
 timeout 180 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
 adb install build/outputs/apk/debug/Luma-debug.apk
 adb install build/outputs/apk/androidTest/debug/Luma-debug-androidTest.apk
 adb shell pm grant dev.slimedayu.luma android.permission.POST_NOTIFICATIONS
@@ -42,4 +44,4 @@ adb install -r dist/Luma-1.0-beta.apk
 adb shell am start -W -n dev.slimedayu.luma/dev.luma.MainActivity
 sleep 2
 adb shell pidof dev.slimedayu.luma
-adb exec-out screencap -p > build/device/preview.png
+python3 tests/navigation.py

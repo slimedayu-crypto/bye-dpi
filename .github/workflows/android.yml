@@ -21,7 +21,7 @@ jobs:
           java-version: '17'
       - name: Install Android tools
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'emulator' 'system-images;android-33;aosp_atd;x86_64'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'emulator' 'system-images;android-33;google_apis;x86_64'
       - name: Compile, run unit tests and lint
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug assemblePreview assembleDebug assembleDebugAndroidTest
       - name: Check package

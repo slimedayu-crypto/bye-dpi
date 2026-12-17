@@ -1,0 +1,52 @@
+"""Exercise the installed, optimized APK via Android accessibility nodes."""
+from pathlib import Path
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], timeout=15)
+
+
+def screen(name):
+    png = adb("exec-out", "screencap", "-p")
+    Path("build/device", name + ".png").write_bytes(png)
+    if not png.startswith(b"\x89PNG") or len(png) < 20_000:
+        raise AssertionError("Empty emulator screenshot")
+
+
+def find(name, selected=False):
+    for attempt in range(4):
+        time.sleep(0.5)
+        xml = adb("exec-out", "uiautomator", "dump", "/dev/tty").decode("utf-8")
+        if "<?xml" not in xml or "</hierarchy>" not in xml:
+            continue
+        root = ET.fromstring(xml[xml.index("<?xml"):xml.index("</hierarchy>")+12])
+        for node in root.iter("node"):
+            if node.get("content-desc") == name and (not selected or node.get("selected") == "true"):
+                print("Found", name, node.get("bounds"), "selected", node.get("selected"), flush=True)
+                return node
+    raise AssertionError("Missing or unselected control: " + name)
+
+
+def tap(name):
+    node = find(name)
+    x, y, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    adb("shell", "input", "tap", str((x+x2)//2), str((y+y2)//2))
+
+
+find("Главная", selected=True)
+screen("preview")
+tap("Настройки")
+find("Настройки", selected=True)
+tap("Главная")
+find("Главная", selected=True)
+tap("Темы")
+find("Полюс")
+screen("themes")
+tap("Полюс")
+find("Главная", selected=True)
+screen("polar")
+assert Path("build/device/preview.png").read_bytes() != Path("build/device/polar.png").read_bytes()
