@@ -103,4 +103,43 @@ public class UiTest {
             capture(320,570).recycle();
         }
     }
+
+    @Test public void checkedSelectionMovesBeforeOtherApps() {
+        LinearLayout parent=new LinearLayout(ui);
+        ui.p.put("filter",1);
+        AppPanel filter=new AppPanel(ui,parent);
+        filter.count=new TextView(ui);
+        filter.search=new EditText(ui);
+        filter.list=new ListView(ui);
+        AppPanel.Entry alpha=new AppPanel.Entry("test.alpha","Alpha");
+        AppPanel.Entry zulu=new AppPanel.Entry("test.zulu","Zulu");
+        filter.apps.add(alpha);filter.apps.add(zulu);
+        filter.mark(zulu);
+        assertSame(zulu,filter.shown.get(0));
+        assertTrue(ui.p.list("apps").contains(zulu.pkg));
+        filter.search.setText("alpha");filter.display();
+        assertEquals(Collections.singletonList(alpha),filter.shown);
+        filter.search.setText("");filter.mark(zulu);
+        assertSame(alpha,filter.shown.get(0));
+        assertTrue(ui.p.list("apps").isEmpty());
+    }
+
+    @Test public void unsuccessfulRunNeverReplacesSelection() {
+        ui.p.save("targets",Collections.singleton("one.test"));
+        ui.navigate(MainActivity.LAB);
+        String key=ui.p.profileKey();
+        ui.p.put(key,Strategy.DOUBLE.ordinal());
+        Lab lab=new Lab(ui);
+        Trial.Score unsteady=new Trial.Score(Strategy.EARLY);
+        unsteady.attempts=unsteady.rounds=3;
+        unsteady.samples.addAll(Arrays.asList(110,145));
+        lab.store(Collections.singletonList(unsteady),ui.p.network(),key);
+        assertSame(Strategy.DOUBLE,ui.p.profile());
+        unsteady.samples.add(157);
+        lab.store(Collections.singletonList(unsteady),ui.p.network(),key);
+        assertSame(Strategy.EARLY,ui.p.profile());
+        ui.render(false);
+        assertNotNull(ui.body.findViewWithTag("scores"));
+        Lab.notice="";
+    }
 }

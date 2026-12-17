@@ -8,6 +8,8 @@ import static dev.luma.Look.*;
 import static java.lang.Math.*;
 
 /** The scene is a static display list. Only the separate connection control animates. */
+// Constructed programmatically with a required theme.
+@android.annotation.SuppressLint("ViewConstructor")
 final class Scape extends View {
     final Look a;
     final boolean thumb;

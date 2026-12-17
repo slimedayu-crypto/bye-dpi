@@ -9,6 +9,8 @@ import android.widget.Button;
 
 import static dev.luma.Look.*;
 
+// Constructed programmatically with a required symbol and color.
+@android.annotation.SuppressLint("ViewConstructor")
 class Glyph extends View {
     enum I { HOME, APPS, TEST, SETTINGS, PALETTE, BACK, NEXT, SHIELD, PROXY, CHECK, COPY, PLUS, CLOSE, DOCUMENT, TUNE, SPEED, POWER, BRAND, DOWN, UP, WIFI, SEARCH, FLOW }
     final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -73,6 +75,7 @@ class Glyph extends View {
         canvas=null;
     }
 
+    @android.annotation.SuppressLint("ViewConstructor")
     static final class Power extends View {
         final boolean running, pending, animate;
         final int tint,ink;

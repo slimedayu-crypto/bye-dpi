@@ -17,6 +17,9 @@ final class Session {
     static Runnable listener;
     static final Handler main=new Handler(Looper.getMainLooper());
     static final ExecutorService serial=Executors.newSingleThreadExecutor();
+    // Only retained while the foreground service owns the sockets.
+    // shutdown() clears the reference, including in onDestroy and onRevoke.
+    @android.annotation.SuppressLint("StaticFieldLeak")
     static Session current;
     static final String END="dev.luma.stop";
     static final int ID=157;

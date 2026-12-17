@@ -46,6 +46,17 @@ final class Lab {
             ui.note(body,"Проверяю только выбранные сайты. При сворачивании приложения подбор остановится.");
             return;
         }
+        String report=p.text("report","");
+        String summary=notice.isEmpty()?p.text("last",""):notice;
+        if (!summary.isEmpty()) {
+            ui.gap(body,13);
+            LinearLayout banner=ui.panel(body);
+            banner.setBackground(ui.shape(look.tint,look.radius,0));
+            ui.item(banner,I.TEST,summary,report.isEmpty()?null:"Перейти к результатам",report.isEmpty()?null:()->{
+                View results=body.findViewWithTag("scores");
+                if (results!=null) ui.scroll.smoothScrollTo(0,results.getTop());
+            });
+        }
         ui.section(body,"Цели   ·   "+hosts.size()+" из "+Trial.LIMIT);
         if (hosts.isEmpty()) {
             ui.note(body,"Выбери сервис или добавь домен. Для каждого приложения проверяется главная страница его сайта.");
@@ -81,13 +92,15 @@ final class Lab {
             }
         }
         ui.gap(body,9);
-        if (!notice.isEmpty()) { ui.note(body,notice);ui.gap(body,10); }
+        int count=Integer.bitCount(p.number("enabled",Trial.ALL) & Trial.ALL);
+        ui.item(ui.panel(body),I.TUNE,"Профили для проверки","Выбрано "+count+" из "+Strategy.values().length,this::pick);
+        ui.gap(body,11);
         ui.add(body,ui.button("Проверить профили",true,this::start));
         ui.gap(body,10);
-        ui.note(body,"Сначала шесть профилей, затем повторная проверка двух лучших. Успехом считается HTTP 2xx.");
-        String report=p.text("report","");
+        ui.note(body,"Два лучших профиля пройдут ещё две проверки. Успехом считается HTTP 2xx.");
         if (!report.isEmpty()) {
             ui.section(body,"Последняя проверка");
+            body.getChildAt(body.getChildCount()-2).setTag("scores");
             ui.note(body,p.text("summary",""));
             String ranking=p.text("ranking","");
             for (String entry:ranking.split(",")) {
@@ -95,11 +108,38 @@ final class Lab {
                 int index=Integer.parseInt(entry);
                 Strategy strategy=Strategy.values()[index];
                 ui.gap(body,9);
-                ui.item(ui.panel(body),strategy==profile?I.CHECK:I.SPEED,strategy.title,
+                LinearLayout scoreCard=ui.panel(body);
+                ui.item(scoreCard,strategy==profile?I.CHECK:I.SPEED,strategy.title,
                     p.text("stat"+index,""),()->ui.info(strategy.title,p.text("detail"+index,"")));
+                LinearLayout meter=ui.add(scoreCard,ui.row());
+                meter.setPadding(ui.dp(16),0,ui.dp(16),ui.dp(14));
+                String series=p.text("series"+index,"");
+                for (int i=0;i<series.length();i++) {
+                    if (i>0) ui.gap(meter,3);
+                    char state=series.charAt(i);
+                    View bar=ui.flex(meter,new View(ui),6);
+                    bar.setBackground(ui.shape(state=='+'?look.accent:state=='~'?Look.alpha(look.accent,134):look.line,3,0));
+                }
             }
             ui.gap(body,12);ui.add(body,ui.button("Скопировать отчёт",false,()->ui.copy(report)));
         }
+    }
+    void pick() {
+        boolean[] checks=new boolean[Strategy.values().length];
+        String[] titles=new String[checks.length];
+        for (Strategy s:Strategy.values()) {
+            titles[s.ordinal()]=s.title+"  ·  "+s.hint;
+            checks[s.ordinal()]=(p.number("enabled",Trial.ALL)&(1<<s.ordinal()))!=0;
+        }
+        AlertDialog d=new AlertDialog.Builder(ui,look.light?AlertDialog.THEME_DEVICE_DEFAULT_LIGHT:AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle("Проверять профили").setMultiChoiceItems(titles,checks,(dialog,i,on)->checks[i]=on)
+            .setPositiveButton("Применить",null).setNegativeButton("Отмена",null).show();
+        d.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+            int mask=0;
+            for (int i=0;i<checks.length;i++) if (checks[i]) mask|=1<<i;
+            if (mask==0) {ui.toast("Отметь хотя бы один профиль");return;}
+            p.put("enabled",mask);d.dismiss();ui.preserve();
+        });
     }
     void toggle(String host) {
         if (!hosts.remove(host)) {
@@ -138,17 +178,20 @@ final class Lab {
         if (hosts.isEmpty()) {ui.toast("Сначала выбери сайт");return;}
         step="Подготовка…"; notice="";
         String network=p.network(), key=p.profileKey();
-        Trial trial=new Trial(hosts,p.ipv6(),p.dns(),value->Session.main.post(()->{
+        android.net.ConnectivityManager cm=ui.getSystemService(android.net.ConnectivityManager.class);
+        android.net.Network initial=cm.getActiveNetwork();
+        if (initial==null) {ui.toast("Нет сети");return;}
+        Trial trial=new Trial(hosts,p.ipv6(),p.dns(),p.number("enabled",Trial.ALL),value->Session.main.post(()->{
             step=value;
             if (running!=null) changed();
-        }));
+        }),null);
         running=trial;changed();
         new Thread(()->{
             try {
                 List<Trial.Score> scores=trial.run();
                 Session.main.post(()->{
                     if (trial.cancelled) notice="Проверка остановлена";
-                    else if (!network.equals(p.network())) notice="Сеть изменилась. Повтори проверку.";
+                    else if (!network.equals(p.network()) || !initial.equals(cm.getActiveNetwork())) notice="Сеть изменилась. Повтори проверку.";
                     else store(scores,network,key);
                     done();
                 });
@@ -162,7 +205,8 @@ final class Lab {
     }
     static void done() { running=null; changed(); }
     void store(List<Trial.Score> scores,String network,String key) {
-        String summary=network+"  ·  "+p.dns().title+"  ·  "+(p.ipv6()?"IPv4 + IPv6":"IPv4")+
+        String time=android.text.format.DateFormat.format("dd.MM HH:mm",System.currentTimeMillis()).toString();
+        String summary=time+"  ·  "+network+"  ·  "+p.dns().title+"  ·  "+(p.ipv6()?"IPv4 + IPv6":"IPv4")+
             "\n"+String.join(", ",hosts);
         StringBuilder report=new StringBuilder("Luma 1.0 beta\n"+summary+"\n");
         List<String> ranking=new ArrayList<>();
@@ -172,7 +216,7 @@ final class Lab {
             int id=s.strategy.ordinal();
             ranking.add(""+id);
             String stat=s.summary()+(s.confirmed()?"\nПодтверждён":"");
-            save.putString("stat"+id,stat).putString("detail"+id,s.log.toString());
+            save.putString("series"+id,s.series.toString()).putString("stat"+id,stat).putString("detail"+id,s.log.toString());
             report.append("\n").append(s.strategy.title).append("  ·  ").append(stat).append("\n").append(s.log);
             if (best==null && s.confirmed() && s.strategy!=Strategy.PLAIN) best=s;
         }
@@ -183,7 +227,7 @@ final class Lab {
             notice=(auto?"Применён профиль «":"Лучший профиль «")+best.strategy.title+"»  ·  p90 "+best.p(90)+" мс"+
                 (best.p(90)>Trial.GOAL?". Цель 200 мс не достигнута.":". Цель достигнута.");
         }
-        save.putString("ranking",String.join(",",ranking)).putString("summary",summary)
+        save.putString("last",notice).putString("ranking",String.join(",",ranking)).putString("summary",summary)
             .putString("report",report.toString()).apply();
     }
 }

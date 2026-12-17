@@ -27,4 +27,38 @@ public class TrialTest {
         assertEquals("1.2.3.4",Dns.answers(dns,1).get(0).getHostAddress());
         assertTrue(Dns.answers(dns,28).isEmpty());
     }
+
+    @Test public void partialRunOnlyTouchesSelectedSitesAndProfiles() throws Exception {
+        Set<String> seen=java.util.concurrent.ConcurrentHashMap.newKeySet();
+        Trial trial=new Trial(Arrays.asList("one.test","two.test"),false,Dns.SYSTEM,
+            1<<Strategy.DOUBLE.ordinal(),step->{},(host,relay)->{
+                seen.add(host);
+                assertEquals(Strategy.DOUBLE,relay.pump.strategy);
+                return new Trial.Sample(Pump.now()-100,"HTTP 200",true);
+            });
+        List<Trial.Score> scores=trial.run();
+        assertEquals(1,scores.size());
+        assertEquals(new HashSet<>(trial.targets),seen);
+        assertEquals(6,scores.get(0).attempts);
+        assertTrue(scores.get(0).confirmed());
+    }
+
+    @Test public void noSuccessNeverStartsConfirmationRounds() throws Exception {
+        Trial trial=new Trial(Collections.singleton("one.test"),false,Dns.SYSTEM,Trial.ALL,
+            step->{},(host,relay)->new Trial.Sample(Pump.now()-12,"HTTP 403",false));
+        for (Trial.Score score:trial.run()) {
+            assertEquals(1,score.attempts);
+            assertFalse(score.confirmed());
+            assertEquals("-",score.series.toString());
+        }
+    }
+
+    @Test public void cancelledRunSkipsTargets() {
+        Trial trial=new Trial(Collections.singleton("one.test"),false,Dns.SYSTEM,Trial.ALL,
+            step->{},(host,relay)->{ throw new AssertionError(); });
+        trial.cancel();
+        assertThrows(java.util.concurrent.CancellationException.class,trial::run);
+        assertTrue(trial.pool.isShutdown());
+        assertTrue(trial.timer.isShutdown());
+    }
 }

@@ -6,10 +6,22 @@ if ! test -w /dev/kvm; then
     sudo setfacl -m "u:$USER:rw" /dev/kvm
 fi
 echo no | avdmanager create avd -n LumaCheck -k 'system-images;android-33;aosp_atd;x86_64' --force
-emulator -avd LumaCheck -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -no-metrics > build/device/emulator.log 2>&1 &
+emulator -avd LumaCheck -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot > build/device/emulator.log 2>&1 &
 pid=$!
-trap 'adb logcat -d -b crash > build/device/crash.log || true; kill "$pid" || true' EXIT
-timeout 150 adb wait-for-device
+finish() {
+    status=$?
+    if [[ $status -ne 0 ]]; then tail -60 build/device/emulator.log; fi
+    timeout 10 adb logcat -d -b crash > build/device/crash.log || true
+    if [[ $status -ne 0 ]]; then tail -40 build/device/crash.log; fi
+    kill "$pid" || true
+}
+trap finish EXIT
+for attempt in {1..75}; do
+    kill -0 "$pid" || exit 1
+    if timeout 2 adb get-state 2>/dev/null | grep -q device; then break; fi
+    sleep 2
+done
+timeout 5 adb get-state
 timeout 180 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
 adb install build/outputs/apk/debug/Luma-debug.apk
 adb install build/outputs/apk/androidTest/debug/Luma-debug-androidTest.apk

@@ -35,7 +35,7 @@ final class Trial {
         final Strategy strategy;
         final List<Integer> samples=new ArrayList<>();
         int rounds, attempts;
-        StringBuilder log=new StringBuilder();
+        final StringBuilder log=new StringBuilder(),series=new StringBuilder();
         Score(Strategy strategy) { this.strategy=strategy; }
         int successes() { return samples.size(); }
         int p(int percent) {
@@ -59,7 +59,11 @@ final class Trial {
             .thenComparingInt(s->s.p(90))
             .thenComparingInt(s->s.p(50));
 
+    static final int ALL=(1<<Strategy.values().length)-1;
+    final List<Strategy> profiles=new ArrayList<>();
     final List<String> targets;
+    interface Probe { Sample request(String host, Relay relay); }
+    private final Probe check;
     final boolean ipv6;
     final Dns dns;
     final Consumer<String> progress;
@@ -68,7 +72,10 @@ final class Trial {
     final Set<Socket> active=ConcurrentHashMap.newKeySet();
     volatile boolean cancelled;
 
-    Trial(Collection<String> targets,boolean ipv6,Dns dns,Consumer<String> progress) {
+    Trial(Collection<String> targets,boolean ipv6,Dns dns,int enabled,Consumer<String> progress,Probe probe) {
+        for (Strategy s:Strategy.values()) if ((enabled & (1<<s.ordinal()))!=0) profiles.add(s);
+        if (profiles.isEmpty()) throw new IllegalArgumentException();
+        check=probe==null?this::measure:probe;
         if (targets.isEmpty() || targets.size()>LIMIT) throw new IllegalArgumentException();
         this.targets=new ArrayList<>(targets);
         this.ipv6=ipv6; this.dns=dns; this.progress=progress;
@@ -82,9 +89,9 @@ final class Trial {
     List<Score> run() throws Exception {
         List<Score> all=new ArrayList<>();
         try {
-            for (Strategy s:Strategy.values()) {
+            for (Strategy s:profiles) {
                 Score score=new Score(s);
-                round(score, (all.size()+1)+" из "+Strategy.values().length);
+                round(score, (all.size()+1)+" из "+profiles.size());
                 all.add(score);
             }
             all.sort(RANK);
@@ -105,12 +112,13 @@ final class Trial {
         String password=UUID.randomUUID().toString();
         try (Relay r=new Relay(0,password,score.strategy,ipv6,false,dns,443,x->cancel())) {
             List<Future<Sample>> jobs=new ArrayList<>();
-            for (String host:targets) jobs.add(pool.submit(()->measure(host,r)));
+            for (String host:targets) jobs.add(pool.submit(()->cancelled?null:check.request(host,r)));
             for (int i=0;i<jobs.size();i++) {
                 Sample s=jobs.get(i).get();
                 if (cancelled) throw new CancellationException();
                 score.attempts++;
                 if (s.ok) score.samples.add(s.elapsed);
+                score.series.append(!s.ok?'-':s.elapsed<=GOAL?'+':'~');
                 score.log.append(targets.get(i)).append("  ·  ").append(s.status).append("  ·  ")
                         .append(s.elapsed).append(" мс\n");
             }
@@ -118,7 +126,7 @@ final class Trial {
         }
     }
 
-    private static final class Sample {
+    static final class Sample {
         final int elapsed;
         final String status;
         final boolean ok;

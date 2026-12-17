@@ -37,7 +37,7 @@ public final class MainActivity extends Screen {
                 clock.setText(String.format(Locale.ROOT,"%02d:%02d:%02d",s/3600,s/60%60,s%60));
                 Relay r=Session.current.relay;
                 if (r!=null && totals!=null)
-                    totals.setText("↓ "+bytes(r.pump.down.get())+"    ↑ "+bytes(r.pump.up.get()));
+                    totals.setText(getString(R.string.totals,bytes(r.pump.down.get()),bytes(r.pump.up.get())));
             }
             Session.main.postDelayed(this,1000);
         }
