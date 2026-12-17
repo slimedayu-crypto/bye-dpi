@@ -27,14 +27,14 @@ jobs:
       - name: Check package
         run: |
           mkdir -p dist
-          cp build/outputs/apk/preview/Luma-preview.apk dist/Luma-1.0-beta.apk
+          cp build/outputs/apk/preview/Luma-preview.apk dist/Luma-1.0-beta2.apk
           cd dist
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Luma-1.0-beta.apk
-          sha256sum Luma-1.0-beta.apk > SHA256SUMS
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Luma-1.0-beta2.apk
+          sha256sum Luma-1.0-beta2.apk > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: Luma-1.0-beta
+          name: Luma-1.0-beta2
           path: dist/
       - name: Run emulator checks
         run: bash tests/emulator.sh

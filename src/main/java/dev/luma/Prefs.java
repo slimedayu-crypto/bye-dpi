@@ -34,7 +34,7 @@ final class Prefs {
         return "Другая сеть";
     }
     String profileKey() { return "profile."+network(); }
-    Strategy profile() { return Strategy.values()[number(profileKey(),Strategy.CENTER.ordinal())]; }
+    Strategy profile() { return Strategy.values()[number(profileKey(),Strategy.EARLY.ordinal())]; }
     String selection() {
         if (filter()==0) return "Все приложения";
         return (filter()==1?"Выбрано  ·  ":"Исключено  ·  ")+list("apps").size();

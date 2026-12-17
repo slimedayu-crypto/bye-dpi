@@ -89,7 +89,7 @@ final class Session {
         try {
             String password=vpn?UUID.randomUUID().toString():null;
             relay=new Relay(vpn?0:p.port(),password,strategy,p.ipv6(),p.bool("noquic",true),p.dns(),443,
-                            e->main.post(()->shutdown(e)));
+                            e->main.post(()->shutdown(e)),Routes.live(service.getSystemService(ConnectivityManager.class)::getActiveNetwork));
             if (vpn && !closing) {
                 Gateway gateway=(Gateway)service;
                 fd=gateway.open(p);

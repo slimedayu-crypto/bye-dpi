@@ -13,16 +13,33 @@ import java.util.function.Consumer;
 final class Relay implements Closeable {
     static final String LOOP="127.0.0.1";
     private final ServerSocketChannel listener;
-    private final Set<Closeable> pending = ConcurrentHashMap.newKeySet();
+    final Set<Closeable> pending = ConcurrentHashMap.newKeySet();
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(12,12,10,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(96), r -> new Thread(r,"Luma setup"));
     final Pump pump;
     final String password;
     final int port;
-    private volatile boolean closed;
+    volatile boolean closed;
+    final Routes routes;
+
+    SocketChannel openRemote() throws IOException {
+        SocketChannel socket=SocketChannel.open();
+        pending.add(socket);
+        try {
+            if (closed) throw new IOException("Stopped");
+            socket.socket().setTcpNoDelay(true);
+            return socket;
+        } catch (IOException | RuntimeException ex) { discard(socket);throw ex; }
+    }
 
     Relay(int port, String password, Strategy strategy, boolean v6, boolean blockQuic,
           Dns dns, int tlsPort, Consumer<String> failure) throws IOException {
+        this(port,password,strategy,v6,blockQuic,dns,tlsPort,failure,new Routes(false));
+    }
+
+    Relay(int port,String password,Strategy strategy,boolean v6,boolean blockQuic,
+          Dns dns,int tlsPort,Consumer<String> failure,Routes routes) throws IOException {
+        this.routes=routes;
         this.password=password;
         workers.allowCoreThreadTimeOut(true);
         listener=ServerSocketChannel.open();
@@ -132,21 +149,8 @@ final class Relay implements Closeable {
                 out.write(response);
                 return;
             }
-            List<InetAddress> addresses=ip!=null?Collections.singletonList(ip):pump.dns.resolve(name,pump.ipv6);
-            long until=Pump.now()+4700;
-            for (InetAddress address:addresses) {
-                if (closed || Pump.now()>=until) break;
-                if (!allowed(address,pump.ipv6) || address.isLoopbackAddress() && dst==port) continue;
-                r=SocketChannel.open();
-                pending.add(r);
-                try {
-                    r.socket().setTcpNoDelay(true);
-                    r.socket().connect(new InetSocketAddress(address,dst),
-                            (int)Math.max(1,Math.min(until-Pump.now(),addresses.size()>1?1600:4300)));
-                    break;
-                } catch (IOException e) { discard(r); r=null; }
-            }
-            if (r==null) { reply(out,4,0); return; }
+            try { r=routes.connect(this,name,ip,dst); }
+            catch (IOException ex) { reply(out,4,0);return; }
             reply(out,0,r.socket().getLocalPort());
             answered=true;
             pump.post(pump.new Tcp(c,r,dst)::start);
