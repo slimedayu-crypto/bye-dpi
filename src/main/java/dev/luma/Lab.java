@@ -26,7 +26,7 @@ final class Lab {
 
     void build() {
         ui.gap(body,20);ui.header(body,"Подбор",31);
-        ui.gap(body,6);ui.note(body,"Цель до 200 мс   ·   HTTPS до ответа сайта");
+        ui.gap(body,6);ui.note(body,"Цель 200 мс   ·   Предел автовыбора 500 мс");
         ui.gap(body,16);
         Strategy profile=p.profile();
         ui.item(ui.panel(body),I.TUNE,profile.title+"  ·  "+p.network(),"Выбрать профиль вручную",()->{
@@ -97,11 +97,19 @@ final class Lab {
         ui.gap(body,11);
         ui.add(body,ui.button("Проверить профили",true,this::start));
         ui.gap(body,10);
-        ui.note(body,"Два лучших профиля пройдут ещё две проверки. Успехом считается HTTP 2xx.");
+        ui.note(body,"Автовыбор требует трёх проходов с HTTP 2xx за 500 мс или быстрее на каждом сайте. Таймауты и медленные ответы остаются в отчёте.");
         if (!report.isEmpty()) {
             ui.section(body,"Последняя проверка");
             body.getChildAt(body.getChildCount()-2).setTag("scores");
             ui.note(body,p.text("summary",""));
+            String addresses=p.text("addresses","");
+            if (!addresses.isEmpty()) {
+                ui.gap(body,12);
+                ui.item(ui.panel(body),I.SPEED,"Сравнение адресов","HTTPS к двум IP, если доступны",
+                        ()->ui.info("Сравнение адресов",addresses+"\n✓ Предпочтительный адрес для SOCKS5 по имени на 5 минут, пока он есть в DNS. VPN сохраняет IP, выбранный приложением."));
+                ui.gap(body,12);
+                ui.note(body,"Красная полоска — ответ дольше 500 мс, серая — нет 2xx. Нажми на профиль для разбивки времени.");
+            }
             String ranking=p.text("ranking","");
             for (String entry:ranking.split(",")) {
                 if (entry.isEmpty()) continue;
@@ -118,7 +126,7 @@ final class Lab {
                     if (i>0) ui.gap(meter,3);
                     char state=series.charAt(i);
                     View bar=ui.flex(meter,new View(ui),6);
-                    bar.setBackground(ui.shape(state=='+'?look.accent:state=='~'?Look.alpha(look.accent,134):look.line,3,0));
+                    bar.setBackground(ui.shape(state=='+'?look.accent:state=='~'?Look.alpha(look.accent,134):state=='!'?0xffed6357:look.line,3,0));
                 }
             }
             ui.gap(body,12);ui.add(body,ui.button("Скопировать отчёт",false,()->ui.copy(report)));
@@ -192,7 +200,10 @@ final class Lab {
                 Session.main.post(()->{
                     if (trial.cancelled) notice="Проверка остановлена";
                     else if (!network.equals(p.network()) || !initial.equals(cm.getActiveNetwork())) notice="Сеть изменилась. Повтори проверку.";
-                    else store(scores,network,key);
+                    else {
+                        trial.routes.remember(initial,trial.dns,trial.ipv6);
+                        store(scores,network,key,trial.comparison);
+                    }
                     done();
                 });
             } catch (Exception e) {
@@ -204,30 +215,37 @@ final class Lab {
         },"Luma benchmark").start();
     }
     static void done() { running=null; changed(); }
-    void store(List<Trial.Score> scores,String network,String key) {
+    void store(List<Trial.Score> scores,String network,String key,String addresses) {
         String time=android.text.format.DateFormat.format("dd.MM HH:mm",System.currentTimeMillis()).toString();
         String summary=time+"  ·  "+network+"  ·  "+p.dns().title+"  ·  "+(p.ipv6()?"IPv4 + IPv6":"IPv4")+
             "\n"+String.join(", ",hosts);
-        StringBuilder report=new StringBuilder("Luma 1.0 beta\n"+summary+"\n");
+        StringBuilder report=new StringBuilder("Luma 1.0 Beta 2\n"+summary+
+            "\nЦель 200 мс · предел 500 мс на каждую попытку\n\n"+addresses);
         List<String> ranking=new ArrayList<>();
         SharedPreferences.Editor save=p.p.edit();
+        save.putString("addresses",addresses);
         Trial.Score best=null;
+        boolean tooSlow=false;
         for (Trial.Score s:scores) {
             int id=s.strategy.ordinal();
             ranking.add(""+id);
-            String stat=s.summary()+(s.confirmed()?"\nПодтверждён":"");
-            save.putString("series"+id,s.series.toString()).putString("stat"+id,stat).putString("detail"+id,s.log.toString());
-            report.append("\n").append(s.strategy.title).append("  ·  ").append(stat).append("\n").append(s.log);
+            boolean over=s.successes()>0 && s.worst()>Trial.MAX_MS;
+            if (over && s.strategy!=Strategy.PLAIN) tooSlow=true;
+            String stat=s.summary()+(s.confirmed()?"\nПодтверждён":over?"\nПревышен предел 500 мс":"");
+            save.putString("series"+id,s.series.toString()).putString("stat"+id,stat).putString("detail"+id,s.sites()+"\n"+s.log);
+            report.append("\n").append(s.strategy.title).append("  ·  ").append(stat).append("\n").append(s.sites()).append(s.log);
             if (best==null && s.confirmed() && s.strategy!=Strategy.PLAIN) best=s;
         }
-        if (best==null) notice="Стабильный профиль не найден. Сохранён прежний выбор.";
+        if (best==null) notice=tooSlow
+                ?"Нет профиля с тремя проходами до 500 мс на всех сайтах. Выбор не изменён."
+                :"Нет трёх успешных проходов на всех сайтах. Выбор не изменён.";
         else {
             boolean auto=p.bool("auto",true);
             if (auto) save.putInt(key,best.strategy.ordinal());
-            notice=(auto?"Применён профиль «":"Лучший профиль «")+best.strategy.title+"»  ·  p90 "+best.p(90)+" мс"+
-                (best.p(90)>Trial.GOAL?". Цель 200 мс не достигнута.":". Цель достигнута.");
+            notice=(auto?"Применён профиль «":"Лучший профиль «")+best.strategy.title+"»  ·  макс. "+best.worst()+" мс"+
+                (best.worst()>Trial.GOAL?". В пределах 500 мс.":". Цель 200 мс достигнута.");
         }
         save.putString("last",notice).putString("ranking",String.join(",",ranking)).putString("summary",summary)
-            .putString("report",report.toString()).apply();
+            .putString("report",report.append("\n").append(notice).toString()).apply();
     }
 }

@@ -133,10 +133,14 @@ public class UiTest {
         Trial.Score unsteady=new Trial.Score(Strategy.EARLY);
         unsteady.attempts=unsteady.rounds=3;
         unsteady.samples.addAll(Arrays.asList(110,145));
-        lab.store(Collections.singletonList(unsteady),ui.p.network(),key);
+        lab.store(Collections.singletonList(unsteady),ui.p.network(),key,"");
         assertSame(Strategy.DOUBLE,ui.p.profile());
-        unsteady.samples.add(157);
-        lab.store(Collections.singletonList(unsteady),ui.p.network(),key);
+        unsteady.samples.add(501);
+        lab.store(Collections.singletonList(unsteady),ui.p.network(),key,"");
+        assertSame(Strategy.DOUBLE,ui.p.profile());
+        assertTrue(ui.p.text("report","").contains("501 мс"));
+        unsteady.samples.set(2,157);
+        lab.store(Collections.singletonList(unsteady),ui.p.network(),key,"");
         assertSame(Strategy.EARLY,ui.p.profile());
         ui.render(false);
         assertNotNull(ui.body.findViewWithTag("scores"));

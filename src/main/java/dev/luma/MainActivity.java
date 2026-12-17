@@ -334,10 +334,10 @@ public final class MainActivity extends Screen {
         separator(group);
         item(group,I.PROXY,"Порт SOCKS5",Relay.LOOP+":"+p.port(),this::port);
         section(body,"Подбор");
-        toggle(panel(body),"Автовыбор","Сохранять лучший профиль после трёх успешных проходов",p.bool("auto",true),()->{
+        toggle(panel(body),"Автовыбор","Все сайты за 500 мс или быстрее в трёх проходах",p.bool("auto",true),()->{
             if (mutable()) { p.put("auto",!p.bool("auto",true));preserve(); }
         });
-        section(body,"Luma  ·  1.0 beta");
+        section(body,"Luma  ·  1.0 Beta 2");
         LinearLayout about=panel(body);
         item(about,I.DOCUMENT,"Как это работает",null,()->info("Локальный обход",
             "VPN передаёт трафик выбранных приложений в локальный прокси. SOCKS5 подключается вручную в самом приложении.\n\n"+

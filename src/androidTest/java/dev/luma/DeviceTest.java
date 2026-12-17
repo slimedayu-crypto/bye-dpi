@@ -27,6 +27,39 @@ public class DeviceTest {
         throw new IllegalStateException("Emulator needs a local IPv4 interface");
     }
 
+    @Test public void addressFallbackAndAuthenticatedProbes() throws Exception {
+        InetAddress loop=InetAddress.getByName(Relay.LOOP);
+        Routes routes=new Routes(true);
+        try (ServerSocket endpoint=new ServerSocket(0,4,loop);
+             Relay relay=new Relay(0,"probe",Strategy.EARLY,false,true,Dns.SYSTEM,443,s->fail(s),routes)) {
+            endpoint.setSoTimeout(3000);
+            int port=endpoint.getLocalPort();
+            // If the first IP refuses, the other must be usable for real data on Android.
+            java.nio.channels.SocketChannel ch=routes.race(relay,
+                    Arrays.asList(InetAddress.getByName("127.0.0.2"),loop),port);
+            try (Socket dest=endpoint.accept()) {
+                dest.setSoTimeout(3000);
+                ch.configureBlocking(true);
+                ch.socket().getOutputStream().write(65);
+                assertEquals(65,dest.getInputStream().read());
+            } finally {relay.discard(ch);}
+            for (InetAddress fixed:new InetAddress[]{loop,null}) {
+                try (Socket client=new Socket(loop,relay.port)) {
+                    client.setSoTimeout(3000);
+                    HttpProbe.login(client,relay.password,"localhost",fixed,port);
+                    try (Socket dest=endpoint.accept()) {
+                        dest.setSoTimeout(3000);
+                        client.getOutputStream().write(66);
+                        assertEquals(66,dest.getInputStream().read());
+                        dest.getOutputStream().write(67);
+                        assertEquals(67,client.getInputStream().read());
+                    }
+                }
+            }
+            assertEquals(loop,routes.traces.get("localhost").connected);
+        }
+    }
+
     @Test public void nativePacketRoundTripAndRestart() throws Exception {
         for (int i=0;i<2;i++) {
             ParcelFileDescriptor[] pair=ParcelFileDescriptor.createSocketPair();
