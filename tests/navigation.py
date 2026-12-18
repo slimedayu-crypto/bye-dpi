@@ -39,6 +39,10 @@ def tap(name):
 
 find("Главная", selected=True)
 screen("preview")
+tap("Темы")
+find("Назад")
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+find("Главная", selected=True)
 tap("Настройки")
 find("Настройки", selected=True)
 tap("Главная")

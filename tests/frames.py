@@ -86,6 +86,13 @@ height = positions['Главная'][1]
 up = f'input swipe {x} {int(height*.82)} {x} {int(height*.32)} 480; sleep .25'
 down = f'input swipe {x} {int(height*.32)} {x} {int(height*.82)} 480; sleep .25'
 measure('gallery', [tap("Темы"), up, up, up, down, down, down])
-adb('input', 'keyevent', 'KEYCODE_BACK')
-time.sleep(1)
-assert 'Главная' in locate()
+gallery = locate()
+print(name, 'after scroll', list(gallery), flush=True)
+# Beta 3 is only used for timing and is uninstalled directly from its gallery.
+# Its header scrolls offscreen. In Beta 4 the header stays visible.
+if name == 'beta4':
+    assert 'Назад' in gallery, gallery
+    adb('input', 'tap', *map(str, gallery['Назад']))
+    time.sleep(1)
+    returned = locate()
+    assert 'Главная' in returned and 'Темы' in returned, returned
