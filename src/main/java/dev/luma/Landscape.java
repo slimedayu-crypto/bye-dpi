@@ -1,46 +1,12 @@
 package dev.luma;
 
 import android.graphics.*;
-import java.util.Random;
 import static dev.luma.Look.*;
 import static java.lang.Math.*;
 
-/** Rasterized on the scene worker. No View or Context references. */
-final class Landscape {
-    final Look a;
-    final boolean thumb;
-    final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-    final Path path=new Path();
-    final Random rng=new Random();
-    final Shader.TileMode clamp=Shader.TileMode.CLAMP;
-
-    Landscape(Look look,boolean thumb) {a=look;this.thumb=thumb;}
-    void fill(int color) { p.setStyle(Paint.Style.FILL); p.setShader(null); p.setColor(color); }
-    void stroke(int color,float w) { fill(color); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(w); }
-    void rect(float x,float y,float w,float h,int col) { fill(col); canvas.drawRect(x,y,x+w,y+h,p); }
-    void dot(float x,float y,float r,int col) { fill(col); canvas.drawCircle(x,y,r,p); }
-    float noise(float f) { return rng.nextFloat()*f; }
-    void line(float x,float y,float X,float Y,int col,float w) { stroke(col,w); canvas.drawLine(x,y,X,Y,p); }
-    void glow(float x,float y,float r,int color) {
-        fill(Color.WHITE); p.setShader(new RadialGradient(x,y,r,color,alpha(color,0),clamp));
-        canvas.drawCircle(x,y,r,p);
-    }
-    void band(float y,float h,int top,int bottom) {
-        fill(-1); p.setShader(new LinearGradient(0,y,0,y+h,top,bottom,clamp));
-        canvas.drawRect(0,y,400,y+h,p);
-    }
-    private Canvas canvas;
-    void paint(Canvas c) {
-        canvas=c; rng.setSeed(736+a.art);
-        c.save();
-        if (thumb) {
-            float k=Math.max(c.getWidth()/400f,c.getHeight()/330f);
-            c.translate((c.getWidth()-k*400)/2,(c.getHeight()-k*330)/2);
-            c.scale(k,k);
-        } else c.scale(c.getWidth()/400f,c.getHeight()/330f);
-        band(0,214,a.sky,a.haze);
-        rect(0,214,400,140,a.haze);
-        stars(a.art==0?58:125);
+final class Landscape extends Illustration {
+    Landscape(Look look,boolean thumb) {super(look,thumb);}
+    @Override void scene() {
         switch (a.art) {
             case 0: summits(false); break;
             case 1: summits(true); break;
@@ -55,53 +21,15 @@ final class Landscape {
             case 10: coast(); break;
             default: eclipse();
         }
-        if (!thumb) {
-            band(0,96,alpha(a.sky,145),alpha(a.sky,0));
-            band(190,140,alpha(a.ink,0),a.ink);
-            band(233,97,alpha(a.ink,0),alpha(a.ink,200));
-        }
-        c.restore();
-        canvas=null;
     }
-
-    void stars(int n) {
-        for (int i=0;i<n;i++) {
-            float x=noise(400),y=noise(164);
-            int col=alpha(-1,70+(int)noise(155));
-            if (i%23==0) {
-                line(x-2,y,x+2,y,col,.6f); line(x,y-2,x,y+2,col,.6f);
-            } else dot(x,y,.25f+noise(.65f),col);
-        }
-    }
-    void pine(float x,float y,float h,int color) {
-        path.reset(); path.moveTo(x,y-h);
-        for (int d=1;d>=-1;d-=2) {
-            path.moveTo(x,y-h);
-            for (int k=2;k<=10;k++) {
-                float w=d*(k+noise(3))*h*.013f;
-                path.lineTo(x+w,y-h*(1-k/11f));
-                path.lineTo(x+w*.46f,y-h*(1-k/11f)-h*.045f);
-            }
-            path.lineTo(x,y); path.close();
-        }
-        fill(color); canvas.drawPath(path,p);
-    }
-    void ridge(int color,float rough,float... points) {
-        path.reset(); path.moveTo(-1,334);
-        for (int i=0;i<points.length-1;i++) {
-            float w=400f/(points.length-1);
-            for (int k=0;k<w;k+=2) {
-                float y=points[i]+(points[i+1]-points[i])*k/w;
-                path.lineTo(w*i+k,y+noise(rough));
-            }
-        }
-        path.lineTo(402,points[points.length-1]); path.lineTo(402,332); path.close();
-        fill(color); canvas.drawPath(path,p);
-    }
+    // The companion palettes share motifs but use different foregrounds.
+    boolean alternate() {return a==Look.ALL[a.art+12];}
 
     void summits(boolean polar) {
         if (polar) {
             for (int i=0;i<400;i+=2) {
+                float curtain=(float)(89+25*sin(i*.024)+9*cos(i*.073));
+                line(i,curtain-9,i,curtain+14,alpha(a.accent,58),1.6f);
                 float y=(float)(106+32*sin(i*.017)+10*sin(i*.036));
                 fill(-1);
                 p.setShader(new LinearGradient(i,y-94,i,y+16,
@@ -120,6 +48,12 @@ final class Landscape {
         }
         ridge(mix(a.ridge,a.haze,.46f),4,151,170,153,182,160,178,189,165,179,148,163,144,149);
         ridge(a.ridge,4,170,151,125,155,169,182,194,177,168,132,160,131,112);
+        int snow=alpha(a.sun,alternate()?174:94);
+        shape(snow,44,143,67,126,84,142,72,137,66,141,63,135);
+        shape(snow,285,151,300,133,318,148,307,144,301,147,298,141);
+        if (polar && alternate()) {
+            for(int i=0;i<105;i++) dot(noise(400),65+noise(143),noise(1.7f),alpha(a.sun,133));
+        }
         ridge(mix(a.ridge,a.ink,.37f),3,144,172,164,181,188,200,210,193,185,169,158);
         for (int i=0;i<220;i++) {
             float xx=noise(407),yy=218-abs(xx-210)*.232f;
@@ -147,6 +81,17 @@ final class Landscape {
             }
             canvas.restore();
         }
+        for (int i=0;i<39;i++) {
+            float yy=218+noise(52);
+            rect(x+noise(30)-15,yy,3+noise(12),.7f,alpha(a.sun,180));
+        }
+        if (alternate()) {
+            shape(a.ink,187,234,197,216,197,234);line(198,216,198,237,a.ink,1);
+            shape(a.ink,185,236,209,236,204,239,190,239);
+        } else {
+            rect(132,205,22,12,a.ink);shape(a.ink,128,206,142,195,158,206);
+            rect(136,208,4,5,a.sun);rect(145,208,4,5,a.sun);glow(142,210,17,alpha(a.sun,119));
+        }
         if (!polar) for (int i=0;i<5;i++) {
             float bx=122+noise(45), by=120+noise(23), s=1+noise(2);
             line(bx-s,by-1,bx,by+1,a.ink,.95f); line(bx,by+1,bx+s,by-1,a.ink,.95f);
@@ -155,7 +100,7 @@ final class Landscape {
     void saturn() {
         band(0,330,a.sky,a.ink); stars(250);
         glow(212,161,174,alpha(a.haze,205));
-        canvas.save(); canvas.translate(202,161); canvas.rotate(-22);
+        canvas.save(); canvas.translate(202,161); canvas.rotate(alternate()?16:-22);
         for (int pass=0;pass<2;pass++) {
             for (int i=0;i<50;i++) {
                 float r=114+i*1.28f;
@@ -173,7 +118,11 @@ final class Landscape {
             }
         }
         canvas.restore();
-        glow(328,95,22,alpha(a.sun,97)); dot(328,95,6,a.sun);
+        for(int i=0;i<3;i++) {
+            float xx=i==0?70:i==1?328:84,yy=i==0?105:i==1?95:129,r=i==0?12:i==1?7:4;
+            glow(xx,yy,2*r,alpha(a.sun,97));dot(xx,yy,r,a.sun);dot(xx+2,yy+1,r-1,a.ridge);
+        }
+        if (alternate()) for (int i=0;i<104;i++) dot(noise(90)+270,140+noise(96),noise(1.7f),alpha(a.sun,113));
     }
     void city() {
         glow(209,150,126,alpha(a.sun,147)); dot(209,150,51,a.sun);
@@ -190,9 +139,27 @@ final class Landscape {
                 x+=w+noise(3);
             }
         }
+        if (alternate()) {
+            for (int i=0;i<108;i++) {
+                float x=noise(400),y=45+noise(186);
+                line(x,y,x-4,y+9,alpha(a.sun,85),.65f);
+            }
+        } else {
+            line(0,197,400,174,a.ink,5);line(0,194,400,171,a.haze,2);
+            if (thumb) metro(0);
+        }
         band(242,88,a.ridge,a.ink);
         for (int i=-14;i<=14;i++) line(200+i*5,242,200+i*42,330,a.haze,1);
         for (int j=0;j<9;j++) line(0,242+j*j,400,242+j*j,a.haze,.85f);
+    }
+
+    void metro(float t) {
+        float head=(205+t*32)%540-140;
+        for (int i=0;i<5;i++) {
+            float x=head+i*28,y=183-x*.058f;
+            rect(x,y,26,10,a.ink);rect(x+2,y+3,21,3,a.sun);
+            if (i==4) dot(x+25,y+6,1.65f,-1);
+        }
     }
 
     void dunes() {
@@ -208,16 +175,37 @@ final class Landscape {
             stroke(alpha(a.sun,190),1); canvas.drawPath(path,p);
             canvas.translate(400,0); canvas.scale(-1,1);
         }
+        if (alternate()) {
+            for (int j=0;j<3;j++) {
+                canvas.save();canvas.translate(220+30*j,141+j*2);
+                oval(0,0,8,4,a.ink);dot(-2,-3,3,a.ink);
+                line(6,0,10,-8,a.ink,2);oval(11,-8,3,1.5f,a.ink);
+                line(-5,1,-6,9,a.ink,1.2f);line(5,1,4,9,a.ink,1.2f);canvas.restore();
+            }
+        } else for(int j=0;j<13;j++) {
+            path.rewind();path.moveTo(0,180+j*3);
+            path.cubicTo(110,212+j*3,215,140+j*3,400,213+j*3);
+            stroke(alpha(a.sun,95),.6f);canvas.drawPath(path,p);
+        }
     }
     void sound() {
         band(0,330,a.sky,a.ink);
         glow(200,166,180,alpha(a.haze,130));
+        for (int j=0;j<4;j++) ring(200,172,36+17*j,alpha(a.haze,130-j*14),.8f);
         for (int i=0;i<79;i++) {
             float x=i*5+5, h=4+(float)(pow(abs(sin(i*.122)),3)*(12+noise(78)));
             int col=mix(a.haze,a.sun,h/95f);
             rect(x,170-h,2.6f,h,col); rect(x,174,2.6f,h*.72f,alpha(col,119));
         }
         line(0,172,400,172,a.sun,1);
+        path.rewind();
+        for (int i=0;i<400;i++) {
+            float y=alternate()?(float)(172-(54*sin(i*.105)*exp(-pow((i-200)/86.,2)))) :
+                    (float)(172-29*cos(i*.04)*sin(i*.072));
+            if (i==0) path.moveTo(i,y); else path.lineTo(i,y);
+        }
+        stroke(alpha(a.sun,179),1.55f);canvas.drawPath(path,p);
+        glow(200,172,22,alpha(a.sun,161));
     }
     void game() {
         for (int y=0;y<110;y+=6) {
@@ -227,6 +215,17 @@ final class Landscape {
         for (int j=0;j<3;j++) for (int x=0;x<400;x+=8) {
             float y=8*(int)(21+j*4+3*sin(x*.031+j)+noise(1.95f));
             rect(x,y,8,340-y,mix(a.ridge,a.ink,j*.45f));
+        }
+        for(int i=0;i<6;i++) {
+            float x=noise(340),y=73+noise(58);
+            rect(x,y,43,4,alpha(a.sun,160));rect(x+7,y-4,20,4,alpha(a.sun,160));
+        }
+        for(int j=0;j<3;j++){
+            int x=(alternate()?92:240)+j*21,y=j==1?144:157;
+            rect(x,y,19,72,a.ink);
+            for(int k=0;k<3;k++) rect(x+k*7,y-5,5,5,a.ink);
+            rect(x+8,y+7,4,9,a.sun);rect(x+8,y-22,2,19,a.ink);
+            rect(x+10,y-22,9,5,a.accent);
         }
         for (int x:new int[]{23,72,302,360}) {
             float y=144+noise(62);
@@ -238,7 +237,16 @@ final class Landscape {
         }
     }
     void flower() {
+        for(int i=0;i<46;i++) {
+            float x=noise(400),y=noise(230)+24;
+            if (abs(x-204)>78) {
+                canvas.save();canvas.translate(x,y);canvas.rotate(noise(180));
+                oval(0,0,2+noise(3),6+noise(7),alpha(a.sun,(int)noise(154)));
+                canvas.restore();
+            }
+        }
         canvas.save(); canvas.translate(204,172);
+        if (alternate()) canvas.rotate(13);
         for (int j=0;j<5;j++) {
             for (int i=0;i<16;i++) {
                 fill(-1); p.setShader(new LinearGradient(-18,0,20,108,mix(a.ridge,a.ink,.42f),mix(a.haze,a.sun,j*.17f),clamp));
@@ -248,7 +256,8 @@ final class Landscape {
             }
             canvas.scale(.76f,.76f); canvas.rotate(11.25f);
         }
-        canvas.restore(); glow(204,172,26,a.sun);
+        canvas.restore();glow(204,172,29,a.sun);
+        for(int i=0;i<40;i++) dot(204+16*(float)cos(i*PI/20),172+16*(float)sin(i*PI/20),1.3f,a.sun);
     }
     void atlas() {
         band(0,330,a.sky,a.ink);
@@ -261,10 +270,23 @@ final class Landscape {
             }
             stroke(alpha(a.sun,i%5==0?200:95),i%5==0?1.1f:.65f); canvas.drawPath(path,p);
         }
-        dot(200,169,6,a.sun); glow(200,169,34,a.sun);
+        for(int i=0;i<11;i++) line(i*40,0,i*40,330,alpha(a.sun,29),1);
+        for(int i=0;i<8;i++) line(0,i*40,400,i*40,alpha(a.sun,29),1);
+        for(int i=0;i<75;i++) {
+            float x=31+i*4.6f,y=169+34*(float)sin((x-200)*.042);
+            if(i%15==0) ring(x,y,5,a.sun,1.6f);
+            else dot(x,y,1.45f,a.sun);
+        }
+        ring(200,169,15,a.sun,1.5f);dot(200,169,6,a.sun);glow(200,169,34,a.sun);
     }
     void silk() {
         band(0,330,a.sky,a.ink);
+        for(int i=0;i<65;i++) {
+            float x=noise(400),y=noise(180)+63;
+            ring(x,y,noise(5),alpha(a.sun,139),.67f);
+            if (i%6==0) glow(x,y,13,alpha(a.haze,137));
+        }
+        if(alternate()) {canvas.translate(400,0);canvas.scale(-1,1);}
         for (int j=0;j<3;j++) for (int i=0;i<42;i++) {
             path.reset();
             for (int x=0;x<=400;x+=2) {
@@ -282,15 +304,31 @@ final class Landscape {
             float x=noise(400), y=198+noise(89);
             rect(x,y,noise(32),1,alpha(x<150?a.sun:a.ink,95));
         }
+        birds(139,103,7,a.ink);
+        if (!alternate()) {
+            shape(a.ink,125,219,161,219,154,225,132,225);
+            shape(a.sun,128,216,143,186,143,216);shape(a.ink,146,189,146,216,157,216);
+        } else {
+            for (int i=0;i<160;i++) {
+                float x=noise(400),y=noise(211);
+                line(x,y,x-6,y+12,alpha(a.sun,66),.75f);
+            }
+        }
         ridge(a.ink,6,279,276,270,248,224,215,181,193,168);
         path.reset(); path.moveTo(283,107); path.lineTo(296,107); path.lineTo(303,201); path.lineTo(274,201);
         fill(a.ink); canvas.drawPath(path,p);
+        for(int j=0;j<3;j++) rect(287,121+j*21,4,7,a.sun);
         rect(277,104,25,6,a.ink); rect(280,87,19,17,a.ink); rect(278,86,23,4,a.ink);
         rect(288,74,3,12,a.ink); rect(283,90,13,12,a.sun); glow(289,96,37,a.sun);
-        path.reset(); path.moveTo(288,93); path.lineTo(-2,75); path.lineTo(0,137);
-        fill(alpha(a.sun,56)); canvas.drawPath(path,p);
+        if (thumb) beam(0);
         for (int x=312;x<408;x+=8) pine(x,202,20+noise(65),a.ink);
     }
+    void beam(float t) {
+        float shift=48*(float)sin(t*.85);
+        path.rewind(); path.moveTo(288,94); path.lineTo(-2,75+shift); path.lineTo(-2,137+shift);
+        fill(alpha(a.sun,56)); canvas.drawPath(path,p);
+    }
+
     void eclipse() {
         band(0,330,a.sky,a.ink); stars(210);
         glow(200,166,153,a.haze); glow(200,166,119,a.sun);
@@ -300,6 +338,14 @@ final class Landscape {
             line(200+x*73,166+y*73,200+x*r,166+y*r,alpha(a.sun,(int)noise(74)),noise(2));
         }
         dot(200,166,79,a.sun); dot(201,165,77,a.ink);
+        for(int j=0;j<3;j++) ring(200,166,92+j*17,alpha(a.sun,86-j*14),.85f);
         glow(146,224,35,a.sun); dot(146,224,3,-1);
+        if (alternate()) {
+            canvas.save();canvas.rotate(-26,200,166);
+            stroke(alpha(a.sun,162),1);canvas.drawOval(27,140,373,192,p);
+            dot(368,171,8,a.sun);glow(368,171,25,a.sun);canvas.restore();
+        } else {
+            for(int j=0;j<8;j++) oval(146+j*10,224-j*10,1+j*1.3f,1+j*1.3f,alpha(a.sun,33-j*3));
+        }
     }
 }

@@ -37,6 +37,12 @@ final class ChoiceBar extends LinearLayout {
             }
             TextView t=titles[i]=ui.add(tab,ui.label(labels[i],nav?11.5f:labels.length==2?15:13,look.dim,true),Screen.W,Screen.W);
             t.setGravity(Gravity.CENTER);
+            if (!nav && labels.length>3) {
+                t.setSingleLine();
+                t.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                t.setHeight(ui.dp(34));
+                t.setLayoutParams(ui.lp(Screen.F,34));
+            }
             if (nav) {t.setMaxLines(2);t.setLetterSpacing(-.01f);}
             else ui.pad(t,2,6);
             ui.press(tab,0,look.radius,0,()->tap.accept(j));

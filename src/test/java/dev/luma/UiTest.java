@@ -51,6 +51,7 @@ public class UiTest {
         assertTrue(target("Главная").isSelected());
         assertFalse(target("Настройки").isSelected());
         target("Темы").performClick();
+        capture(390,810).recycle();
         target("Полюс").performClick();
         assertEquals(1,ui.p.number("theme",-1));
         assertSame(Look.ALL[1],ui.a);
@@ -84,7 +85,7 @@ public class UiTest {
     }
 
     @Test public void drawAllScenesAndPages() throws Exception {
-        Bitmap contact=Bitmap.createBitmap(4*200,6*165,Bitmap.Config.ARGB_8888);
+        Bitmap contact=Bitmap.createBitmap(4*200,((Look.ALL.length+3)/4)*165,Bitmap.Config.ARGB_8888);
         Canvas c=new Canvas(contact);
         Set<String> names=new HashSet<>();
         for (int i=0;i<Look.ALL.length;i++) {
@@ -102,6 +103,75 @@ public class UiTest {
             ui.navigate(j);save(capture(390,810),"page"+j);
             capture(320,570).recycle();
         }
+    }
+
+    @Test public void eachSceneMovesAndPausedFramesAreDeterministic() {
+        Bitmap frame=Bitmap.createBitmap(400,330,Bitmap.Config.ARGB_8888);
+        Bitmap shifted=Bitmap.createBitmap(400,330,Bitmap.Config.ARGB_8888);
+        for (Look look:Look.ALL) {
+            LivingScene scene=new LivingScene(look);
+            frame.eraseColor(0);
+            shifted.eraseColor(0);
+            scene.draw(new Canvas(frame),0);
+            scene.draw(new Canvas(shifted),1.23f);
+            assertFalse(look.name,frame.sameAs(shifted));
+            shifted.eraseColor(0);
+            scene.draw(new Canvas(shifted),0);
+            assertTrue(look.name,frame.sameAs(shifted));
+        }
+        frame.recycle();shifted.recycle();
+    }
+
+    private Atmosphere atmosphere() {
+        ViewGroup content=(ViewGroup)ui.scroll.getChildAt(0);
+        ViewGroup frame=(ViewGroup)content.getChildAt(0);
+        return (Atmosphere)frame.getChildAt(1);
+    }
+
+    @Test public void onlyVisibleHomePlaysMotion() {
+        capture(390,810).recycle();
+        Atmosphere scene=atmosphere();
+        scene.onVisibilityAggregated(true);scene.onWindowFocusChanged(true);
+        assertFalse(scene.isPlaying());
+        ui.p.put("motion",true);
+        ui.render(false);
+        capture(390,810).recycle();
+        scene=atmosphere();
+        scene.onVisibilityAggregated(true);scene.onWindowFocusChanged(true);
+        assertTrue(scene.isPlaying());
+        scene.onWindowFocusChanged(false);
+        assertFalse(scene.isPlaying());
+        scene.onWindowFocusChanged(true);
+        assertTrue(scene.isPlaying());
+        scene.onVisibilityAggregated(false);
+        assertFalse(scene.isPlaying());
+        scene.onVisibilityAggregated(true);
+        assertTrue(scene.isPlaying());
+        ui.navigate(MainActivity.SETTINGS);
+        assertFalse(scene.isPlaying());
+    }
+
+    @Test public void galleryFiltersKeepStableIndices() throws Exception {
+        assertEquals(36,Look.ALL.length);
+        assertEquals("Перевал",Look.ALL[0].name);
+        assertEquals("Корона",Look.ALL[23].name);
+        ui.navigate(MainActivity.THEMES);
+        capture(390,810).recycle();
+        target("Новые").performClick();
+        save(capture(390,810),"newthemes");
+        assertTrue(target("Новые").isSelected());
+        target("Ханами").performClick();
+        assertEquals(24,ui.p.number("theme",-1));
+        assertEquals(MainActivity.HOME,ui.page);
+        save(capture(390,810),"hanami");
+        ui.navigate(MainActivity.THEMES);
+        capture(320,570).recycle();
+        target("Светлые").performClick();
+        capture(320,570).recycle();
+        assertNotNull(target("Шёлк"));
+        target("Тёмные").performClick();
+        capture(320,570).recycle();
+        assertNotNull(target("Перевал"));
     }
 
     @Test public void proxyAndVpnHaveIndependentQuicSettings() throws Exception {

@@ -20,11 +20,11 @@ final class Scape extends View {
         r.run();
     },"Luma art"));
     static void trim() {cache.evictAll();}
-    private final Look look;
+    private volatile Look look;
     private final boolean thumb;
     private final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Rect dest=new Rect();
-    private final int key;
+    private int key;
     private Bitmap image;
     private volatile boolean requested;
 
@@ -34,11 +34,18 @@ final class Scape extends View {
         key=look.name.hashCode()*2+(thumb?1:0);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
+    void bind(Look next) {
+        if (next==look) return;
+        requested=false;
+        look=next;key=next.name.hashCode()*2+(thumb?1:0);
+        image=null;invalidate();
+    }
     private static Bitmap render(Look look,boolean thumb,int key) {
         Bitmap b=cache.get(key);
         if (b==null) {
             b=Bitmap.createBitmap(thumb?240:880,thumb?198:726,Bitmap.Config.ARGB_8888);
-            new Landscape(look,thumb).paint(new Canvas(b));
+            Illustration art=look.art<12?new Landscape(look,thumb):new Vista(look,thumb);
+            art.paint(new Canvas(b));
             b.prepareToDraw();
             cache.put(key,b);
         }
@@ -47,10 +54,10 @@ final class Scape extends View {
     private static void schedule(WeakReference<Scape> ref,Look look,boolean thumb,int key) {
         worker.execute(()->{
             Scape view=ref.get();
-            if (view==null || !view.requested) return;
+            if (view==null || view.look!=look || !view.requested) return;
             Bitmap b=render(look,thumb,key);
             view.post(()->{
-                if (!view.requested || !view.isAttachedToWindow()) return;
+                if (view.look!=look || !view.requested || !view.isAttachedToWindow()) return;
                 view.requested=false;
                 view.image=b;
                 view.invalidate();

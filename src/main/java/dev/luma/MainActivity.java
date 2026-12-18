@@ -163,6 +163,7 @@ public final class MainActivity extends Screen {
             main=col();
             container.addView(main,0,new LinearLayout.LayoutParams(F,0,1));
             if (page==APPS) new AppPanel(this,main).build();
+            else if (page==THEMES) new Gallery(this,main);
             else {
                 scroll=add(main,new ScrollView(this),F,F);
                 scroll.setVerticalScrollBarEnabled(false);
@@ -173,7 +174,6 @@ public final class MainActivity extends Screen {
                     pad(body,19,0);
                     if (page==LAB) new Lab(this).build();
                     if (page==SETTINGS) settings();
-                    if (page==THEMES) themes();
                     gap(body,22);
                 }
             }
@@ -251,40 +251,6 @@ public final class MainActivity extends Screen {
             else toast("Разрешение на VPN не выдано");
         }
     }
-    void themes() {
-        gap(body,12);
-        LinearLayout title=add(body,row());
-        add(title,action(I.BACK,"Назад",a.text,a.surface,this::back),46,46);gap(title,13);
-        flex(title,label("Оформление",24,a.text,true),W);
-        add(title,label("24 темы",13,a.dim,false),W,W);
-        gap(body,15);
-        toggle(panel(body),"Анимация","Переходы, нажатия и пейзаж","motion",true,()->true);
-        int current=p.number("theme",0);
-        for (int i=0;i<Look.ALL.length;i+=2) {
-            gap(body,13);
-            LinearLayout line=add(body,row());
-            line.setBaselineAligned(false);
-            for (int j=i;j<=i+1;j++) {
-                if (j!=i) gap(line,12);
-                int index=j;
-                Look look=Look.ALL[j];
-                boolean active=j==current;
-                LinearLayout tile=flex(line,col(),W);
-                tile.setSelected(active);
-                tile.setContentDescription(look.name);
-                press(tile,a.surface,16,active?a.accent:a.line,()->{
-                    p.put("theme",index); navigate(HOME);
-                });
-                pad(tile,4,4);
-                Scape scene=add(tile,new Scape(this,look,true),F,103);
-                scene.setBackground(shape(look.sky,13,0));scene.setClipToOutline(true);
-                LinearLayout meta=add(tile,row());pad(meta,8,10);
-                add(meta,new View(this),10,10).setBackground(shape(look.accent,10,0));gap(meta,7);
-                flex(meta,label(look.name,13.5f,a.text,true),W);
-                if (active) icon(meta,I.CHECK,15,a.accent);
-            }
-        }
-    }
     void settings() {
         gap(body,20); header(body,"Настройки",31);
         gap(body,17);
@@ -296,7 +262,7 @@ public final class MainActivity extends Screen {
         gap(banner,13);
         LinearLayout copy=flex(banner,col(),W);
         add(copy,label("Оформление",17,a.text,true));
-        gap(copy,4); add(copy,label(a.name+"   ·   24 темы",13,a.dim,false));
+        gap(copy,4); add(copy,label(a.name+"   ·   "+Look.ALL.length+" тем",13,a.dim,false));
         icon(banner,I.NEXT,17,a.dim);
         press(banner,0,a.radius,0,()->navigate(THEMES));
         section(body,"Подключение");

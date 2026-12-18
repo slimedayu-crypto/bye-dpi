@@ -18,10 +18,12 @@ def adb(*args):
 
 def locate():
     for _ in range(4):
-        xml = adb('uiautomator', 'dump', '/dev/tty')
+        xml = subprocess.check_output(['adb', 'exec-out', 'uiautomator', 'dump', '/dev/tty'], timeout=20).decode('utf-8')
         if "<?xml" in xml and "</hierarchy>" in xml:
             break
         time.sleep(.5)
+    if "<?xml" not in xml:
+        raise RuntimeError(f"Missing device layout: {xml[:100]}")
     root = ET.fromstring(xml[xml.index("<?xml"):xml.index("</hierarchy>")+12])
     centers = {}
     for node in root.iter("node"):

@@ -31,6 +31,9 @@ final class Home {
         int h=Math.min(380,Math.max(260,Math.round(ui.getResources().getConfiguration().screenHeightDp*.427f)));
         FrameLayout frame=ui.add(content,new FrameLayout(ui),F,h);
         frame.addView(new Scape(ui,a,false),new FrameLayout.LayoutParams(F,F));
+        Atmosphere atmosphere=new Atmosphere(ui);
+        frame.addView(atmosphere,new FrameLayout.LayoutParams(F,F));
+        ui.scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{ if ((y>=frame.getHeight())!=(oldY>=frame.getHeight())) atmosphere.checkVisibility(); });
         sky=new SkyLight(ui);
         frame.addView(sky,new FrameLayout.LayoutParams(F,ui.dp(Math.round(h*.41f))));
         LinearLayout layer=ui.col();frame.addView(layer,new FrameLayout.LayoutParams(F,F));
@@ -42,7 +45,7 @@ final class Home {
         ui.press(palette,0x50121828,24,0x41ffffff,()->ui.navigate(MainActivity.THEMES));
         ui.icon(palette,I.PALETTE,19,a.sun);ui.gap(palette,7);
         TextView name=ui.add(palette,ui.label(a.name,13,-1,true),W,W);
-        name.setSingleLine();name.setMaxWidth(ui.dp(94));name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setSingleLine();name.setMaxWidth(ui.dp(122));name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         layer.addView(new Space(ui),new LinearLayout.LayoutParams(F,0,1));
         LinearLayout lower=ui.add(layer,ui.row());
         lower.setPadding(ui.dp(21),0,ui.dp(14),ui.dp(10));
