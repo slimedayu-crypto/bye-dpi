@@ -219,7 +219,7 @@ final class Lab {
         String time=android.text.format.DateFormat.format("dd.MM HH:mm",System.currentTimeMillis()).toString();
         String summary=time+"  ·  "+network+"  ·  "+p.dns().title+"  ·  "+(p.ipv6()?"IPv4 + IPv6":"IPv4")+
             "\n"+String.join(", ",hosts);
-        StringBuilder report=new StringBuilder("Luma 1.0 Beta 2\n"+summary+
+        StringBuilder report=new StringBuilder("Luma 1.0 Beta 3\n"+summary+
             "\nЦель 200 мс · предел 500 мс на каждую попытку\n\n"+addresses);
         List<String> ranking=new ArrayList<>();
         SharedPreferences.Editor save=p.p.edit();

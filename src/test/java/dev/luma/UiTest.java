@@ -104,6 +104,21 @@ public class UiTest {
         }
     }
 
+    @Test public void proxyAndVpnHaveIndependentQuicSettings() throws Exception {
+        ui.p.put("vpn",false);
+        assertFalse(ui.p.quicOff());
+        ui.navigate(MainActivity.HOME);
+        save(capture(390,810),"proxy");
+        ui.p.put(ui.p.quicKey(),true);
+        ui.p.put("vpn",true);
+        assertTrue(ui.p.quicOff());
+        ui.p.put(ui.p.quicKey(),false);
+        ui.p.put("vpn",false);
+        assertTrue(ui.p.quicOff());
+        ui.p.put("vpn",true);
+        assertFalse(ui.p.quicOff());
+    }
+
     @Test public void checkedSelectionMovesBeforeOtherApps() {
         LinearLayout parent=new LinearLayout(ui);
         ui.p.put("filter",1);

@@ -42,6 +42,24 @@ enum Dns {
     }
 
     List<InetAddress> resolve(String host, boolean ipv6) throws IOException {
+        // Some clients put an already resolved IP in a SOCKS domain field.
+        // Never turn that IP into a DNS-over-HTTPS question.
+        if (host.isEmpty() || host.indexOf(0)>=0) throw new UnknownHostException();
+        if (host.indexOf(':')>=0 || (host.charAt(0)>='0' && host.charAt(0)<='9' &&
+                host.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}"))) {
+            if (host.indexOf(':')>=0) {
+                if (!host.matches("[0-9a-fA-F:.]+|\\[[0-9a-fA-F:.]+\\]")) throw new UnknownHostException();
+                return Collections.singletonList(InetAddress.getByName(host));
+            }
+            String[] pieces=host.split("\\.");
+            byte[] address=new byte[4];
+            for (int i=0;i<4;i++) {
+                int value=Integer.parseInt(pieces[i]);
+                if (value>255) throw new UnknownHostException();
+                address[i]=(byte)value;
+            }
+            return Collections.singletonList(InetAddress.getByAddress(address));
+        }
         if (this==SYSTEM) return Arrays.asList(InetAddress.getAllByName(host));
         List<InetAddress> ips = query(host,1);
         if (ips.isEmpty() && ipv6) ips = query(host,28);

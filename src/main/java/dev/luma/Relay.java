@@ -119,7 +119,9 @@ final class Relay implements Closeable {
             sock.setSoTimeout(6000);
             DataInputStream in=new DataInputStream(sock.getInputStream());
             OutputStream out=sock.getOutputStream();
-            if (!authenticate(in,out) || in.readUnsignedByte()!=5) return;
+            if (!authenticate(in,out)) {pump.stats.protocolErrors.incrementAndGet();return;}
+            pump.stats.greetings.incrementAndGet();
+            if (in.readUnsignedByte()!=5) {pump.stats.protocolErrors.incrementAndGet();return;}
             int cmd=in.readUnsignedByte();
             if (in.readUnsignedByte()!=0) return;
             int type=in.readUnsignedByte();
@@ -141,6 +143,9 @@ final class Relay implements Closeable {
                 return;
             }
             if (cmd!=1 || dst==0) { reply(out,7,0); return; }
+            if (ip instanceof Inet6Address && !pump.ipv6) {
+                pump.stats.ipv6Blocked.incrementAndGet();reply(out,8,0);return;
+            }
             if (ip!=null && dst==53 && pump.dns!=Dns.SYSTEM && Dns.GATEWAY.equals(ip.getHostAddress())) {
                 reply(out,0,0);
                 answered=true;
@@ -150,7 +155,11 @@ final class Relay implements Closeable {
                 return;
             }
             try { r=routes.connect(this,name,ip,dst); }
-            catch (IOException ex) { reply(out,4,0);return; }
+            catch (UnknownHostException ex) {pump.stats.dnsErrors.incrementAndGet();reply(out,4,0);return;}
+            catch (IOException ex) {
+                pump.stats.connectErrors.incrementAndGet();
+                reply(out,ex instanceof ConnectException?5:ex instanceof NoRouteToHostException?3:4,0);return;
+            }
             reply(out,0,r.socket().getLocalPort());
             answered=true;
             pump.post(pump.new Tcp(c,r,dst)::start);

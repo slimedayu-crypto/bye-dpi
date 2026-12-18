@@ -40,7 +40,7 @@ adb shell appops set dev.slimedayu.luma ACTIVATE_VPN allow
 timeout 120 adb shell am instrument -w -e requireVpn yes dev.slimedayu.luma.test/androidx.test.runner.AndroidJUnitRunner | tee build/device/tests.log
 grep -Eq 'OK \(3 tests\)' build/device/tests.log
 adb uninstall dev.slimedayu.luma.test
-adb install -r dist/Luma-1.0-beta2.apk
+adb install -r dist/Luma-1.0-beta3.apk
 adb shell am start -W -n dev.slimedayu.luma/dev.luma.MainActivity
 sleep 2
 adb shell pidof dev.slimedayu.luma

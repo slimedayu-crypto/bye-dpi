@@ -114,11 +114,12 @@ public class DeviceTest {
                 try {
                     waitFor(inst,Session.Stage.ON);
                     if (!vpn) {
-                        try (Socket client=new Socket(Relay.LOOP,prefs.port())) {
-                            client.setSoTimeout(2000);
-                            client.getOutputStream().write(new byte[]{5,1,0});
-                            assertEquals(1280,new DataInputStream(client.getInputStream()).readUnsignedShort());
-                        }
+                        assertFalse(Session.current.relay.pump.quicOff);
+                        exerciseProxy(prefs.port());
+                        ProxyStats stats=Session.current.relay.pump.stats;
+                        assertEquals(1,stats.replies.get());
+                        assertEquals(1,stats.udpReplies.get());
+                        assertEquals("Есть ответы",stats.status());
                     } else assertTrue(Tunnel.ready());
                 } finally {
                     inst.runOnMainSync(()->{ if (Session.current!=null) Session.current.shutdown(""); });
@@ -126,6 +127,55 @@ public class DeviceTest {
                 }
             }
         } finally { inst.runOnMainSync(activity::finish); }
+    }
+
+    // Connect as a real client to the public local SOCKS5 service. Both targets
+    // live on the emulator. A successful greeting alone cannot pass this test.
+    private static void exerciseProxy(int port) throws Exception {
+        InetAddress loop=InetAddress.getByName(Relay.LOOP);
+        try (ServerSocket server=new ServerSocket(0,2,loop);
+             Socket client=new Socket(loop,port)) {
+            server.setSoTimeout(4000);
+            client.setSoTimeout(4000);
+            DataOutputStream out=new DataOutputStream(client.getOutputStream());
+            DataInputStream in=new DataInputStream(client.getInputStream());
+            out.write(new byte[]{5,1,0,5,1,0,3,9});
+            out.writeBytes("localhost"); out.writeShort(server.getLocalPort());
+            assertEquals(1280,in.readUnsignedShort());
+            assertEquals(1280,in.readUnsignedShort());
+            in.readLong();
+            try (Socket peer=server.accept()) {
+                peer.setSoTimeout(4000);
+                out.writeInt(42);
+                assertEquals(42,new DataInputStream(peer.getInputStream()).readInt());
+                new DataOutputStream(peer.getOutputStream()).writeInt(88);
+                assertEquals(88,in.readInt());
+            }
+        }
+        try (DatagramSocket server=new DatagramSocket(0,loop);
+             DatagramSocket client=new DatagramSocket(0,loop);
+             Socket control=new Socket(loop,port)) {
+            server.setSoTimeout(4000);client.setSoTimeout(4000);control.setSoTimeout(4000);
+            control.getOutputStream().write(new byte[]{5,1,0,5,3,0,1,0,0,0,0,0,0});
+            DataInputStream in=new DataInputStream(control.getInputStream());
+            assertEquals(1280,in.readUnsignedShort());
+            assertEquals(1280,in.readUnsignedShort());
+            in.readInt();in.readShort();
+            int relayPort=in.readUnsignedShort();
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+            DataOutputStream datagram=new DataOutputStream(bytes);
+            datagram.write(new byte[]{0,0,0,3,9});datagram.writeBytes("localhost");
+            datagram.writeShort(server.getLocalPort());datagram.writeByte(89);
+            client.send(new DatagramPacket(bytes.toByteArray(),bytes.size(),loop,relayPort));
+            DatagramPacket p=new DatagramPacket(new byte[64],64);
+            server.receive(p);
+            assertEquals(1,p.getLength());
+            assertEquals(89,p.getData()[0]);
+            server.send(p);p.setLength(64);
+            client.receive(p);
+            assertEquals(11,p.getLength());
+            assertEquals(89,p.getData()[10]);
+        }
     }
 
     private void waitFor(Instrumentation inst,Session.Stage target) throws Exception {
