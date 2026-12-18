@@ -22,6 +22,8 @@ final class Prefs {
     void save(String key,Set<String> set) { p.edit().putStringSet(key,new HashSet<>(set)).apply(); }
     boolean vpn() { return bool("vpn",true); }
     boolean ipv6() { return bool("v6",false); }
+    String quicKey() {return vpn()?"noquic":"proxyNoQuic";}
+    boolean quicOff() {return bool(quicKey(),vpn());}
     int port() { return number("port",1080); }
     Dns dns() { return Dns.values()[number("dns",0)]; }
     int filter() { return number("filter",0); }

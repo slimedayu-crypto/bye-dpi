@@ -25,7 +25,7 @@ public final class MainActivity extends Screen {
     int page, previous, top, bottom;
     boolean waiting, visible;
     LinearLayout container;
-    TextView clock, totals;
+    TextView clock, totals, proxyStatus;
     final Runnable refresh=()->{
         if (page==HOME || page==LAB) render(false);
     };
@@ -36,6 +36,7 @@ public final class MainActivity extends Screen {
                 long s=(SystemClock.elapsedRealtime()-Session.since)/1000;
                 clock.setText(String.format(Locale.ROOT,"%02d:%02d:%02d",s/3600,s/60%60,s%60));
                 Relay r=Session.current.relay;
+                if (r!=null && proxyStatus!=null) proxyStatus.setText(r.pump.stats.status());
                 if (r!=null && totals!=null)
                     totals.setText(getString(R.string.totals,bytes(r.pump.down.get()),bytes(r.pump.up.get())));
             }
@@ -125,7 +126,7 @@ public final class MainActivity extends Screen {
             int flags=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             decor.setSystemUiVisibility((decor.getSystemUiVisibility()&~flags)|(a.light?flags:0));
         }
-        scroll=null; clock=null; totals=null;
+        scroll=null; clock=null; totals=null; proxyStatus=null;
         LinearLayout main=col();
         container.addView(main,new LinearLayout.LayoutParams(F,0,1));
         if (page==APPS) new AppPanel(this,main).build();
@@ -190,13 +191,14 @@ public final class MainActivity extends Screen {
         layer.addView(new Space(this),new LinearLayout.LayoutParams(F,0,1));
         LinearLayout lower=add(layer,row()); lower.setPadding(dp(21),0,dp(12),dp(9));
         LinearLayout status=flex(lower,col(),W);
-        String stage=on?"Подключено":Session.stage==STARTING?"Запуск…":Session.stage==STOPPING?"Остановка…":"Отключено";
+        String stage=on?(p.vpn()?"Подключено":Session.current.relay.pump.stats.status()):Session.stage==STARTING?"Запуск…":Session.stage==STOPPING?"Остановка…":"Отключено";
         LinearLayout badge=add(status,row());
         View dot=add(badge,new View(this),7,7);dot.setBackground(shape(on?0xff7eebba:0xffe3dee4,4,0));
         gap(badge,7);
         add(badge,label((p.vpn()?"VPN":"SOCKS5")+"   /   "+p.network(),12.5f,0xfff1edf0,true),W,W);
         gap(status,6);
         TextView big=add(status,label(stage,32,-1,true)); big.setTypeface(a.title);big.setLetterSpacing(-.035f);
+        if (on && !p.vpn()) proxyStatus=big;
         big.setAutoSizeTextTypeUniformWithConfiguration(19,33,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         big.setMaxLines(1);big.setHeight(dp(43));
         if (on) { gap(status,4); clock=add(status,label("00:00:00",13,a.sun,true)); }
@@ -215,11 +217,23 @@ public final class MainActivity extends Screen {
         });
         gap(body,13);
         LinearLayout card=panel(body);
+        if (!p.vpn() && Session.stage==ON && Session.current!=null) {
+            Relay active=Session.current.relay;
+            item(card,I.SPEED,"Диагностика SOCKS5","Запросы, ответы и ошибки за сеанс",()->{
+                String hint="";
+                ConnectivityManager cm=getSystemService(ConnectivityManager.class);
+                NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());
+                if (caps!=null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+                    hint="\n\nLuma видит другой VPN. Если он использует этот SOCKS5, исключи Luma в его настройках.";
+                info("Диагностика SOCKS5",active.pump.stats.details()+hint);
+            });
+            separator(card);
+        }
         Strategy strategy=Session.current==null?p.profile():Session.current.strategy;
         item(card,I.FLOW,"Профиль · "+strategy.title,strategy.hint,()->navigate(LAB));
         separator(card);
         if (p.vpn()) item(card,I.APPS,"Фильтр приложений",p.selection(),()->navigate(APPS));
-        else item(card,I.COPY,Relay.LOOP+":"+p.port(),"Скопировать адрес SOCKS5",()->copy(Relay.LOOP+":"+p.port()));
+        else item(card,I.COPY,Relay.LOOP+":"+p.port(),"SOCKS5 без пароля · скопировать",()->copy(Relay.LOOP+":"+p.port()));
         separator(card);
         item(card,I.SHIELD,"DNS · "+p.dns().title,p.ipv6()?"IPv4 и IPv6":"Только IPv4",()->navigate(SETTINGS));
         gap(body,14);
@@ -240,12 +254,12 @@ public final class MainActivity extends Screen {
         if (p.vpn() && p.filter()==1 && p.list("apps").isEmpty()) {
             toast("Отметь хотя бы одно приложение"); navigate(APPS); return;
         }
-        String key=p.vpn()?"vpnExplained":"proxyExplained";
+        String key=p.vpn()?"vpnExplained":"proxyExplained3";
         if (!p.bool(key,false)) {
             new AlertDialog.Builder(this,a.light?AlertDialog.THEME_DEVICE_DEFAULT_LIGHT:AlertDialog.THEME_DEVICE_DEFAULT_DARK)
                     .setTitle(p.vpn()?"Локальный VPN":"Локальный SOCKS5")
                     .setMessage((p.vpn()?"Android направит трафик выбранных приложений через Luma на этом устройстве. Другой VPN будет отключён.":
-                    "В клиенте укажи SOCKS5, адрес 127.0.0.1 и порт "+p.port()+". Для DNS по имени включи разрешение имён через прокси. Доступ есть и у других приложений на этом телефоне.")+
+                    "В клиенте укажи SOCKS5, адрес 127.0.0.1 и порт "+p.port()+". Оставь логин и пароль пустыми. Включи разрешение имён через прокси. Доступ есть и у других приложений на телефоне.")+
                     "\n\nLuma меняет начало TLS-соединения. Внешнего VPN-сервера нет, IP остаётся прежним. Работа зависит от сети и сайта.")
                     .setPositiveButton("Продолжить",(d,i)->{p.put(key,true);requestStart();})
                     .setNegativeButton("Отмена",null).show();
@@ -328,8 +342,9 @@ public final class MainActivity extends Screen {
             if (mutable()) {p.put("v6",!p.ipv6());preserve();}
         });
         separator(group);
-        toggle(group,"Ограничить QUIC","Блокировать UDP 443 для перехода на TCP",p.bool("noquic",true),()->{
-            if (mutable()) {p.put("noquic",!p.bool("noquic",true));preserve();}
+        toggle(group,"Ограничить QUIC · "+(p.vpn()?"VPN":"SOCKS5"),
+                "Блокировать UDP 443 для перехода на TCP. Может мешать видео.",p.quicOff(),()->{
+            if (mutable()) {p.put(p.quicKey(),!p.quicOff());preserve();}
         });
         separator(group);
         item(group,I.PROXY,"Порт SOCKS5",Relay.LOOP+":"+p.port(),this::port);
@@ -337,7 +352,7 @@ public final class MainActivity extends Screen {
         toggle(panel(body),"Автовыбор","Все сайты за 500 мс или быстрее в трёх проходах",p.bool("auto",true),()->{
             if (mutable()) { p.put("auto",!p.bool("auto",true));preserve(); }
         });
-        section(body,"Luma  ·  1.0 Beta 2");
+        section(body,"Luma  ·  1.0 Beta 3");
         LinearLayout about=panel(body);
         item(about,I.DOCUMENT,"Как это работает",null,()->info("Локальный обход",
             "VPN передаёт трафик выбранных приложений в локальный прокси. SOCKS5 подключается вручную в самом приложении.\n\n"+
