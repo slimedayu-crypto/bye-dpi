@@ -39,6 +39,10 @@ def tap(name):
 
 find("Главная", selected=True)
 screen("preview")
+tap("Темы")
+find("Назад")
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+find("Главная", selected=True)
 tap("Настройки")
 find("Настройки", selected=True)
 tap("Главная")
@@ -50,3 +54,31 @@ tap("Полюс")
 find("Главная", selected=True)
 screen("polar")
 assert Path("build/device/preview.png").read_bytes() != Path("build/device/polar.png").read_bytes()
+
+
+def count_idle_frames(name):
+    package = "dev.slimedayu.luma"
+    time.sleep(2)  # Wait out entry transitions and the initial meteor.
+    adb("shell", "dumpsys", "gfxinfo", package, "reset")
+    time.sleep(2)
+    raw = adb("shell", "dumpsys", "gfxinfo", package, "framestats").decode("utf-8")
+    Path("build/device", name + ".txt").write_text(raw)
+    count = int(re.search(r'Total frames rendered:\s*(\d+)', raw).group(1))
+    print("Scene frames", name, count, flush=True)
+    return count
+
+
+tap("Темы")
+tap("Новые")
+tap("Каппадокия")
+find("Главная", selected=True)
+moving = count_idle_frames("balloons")
+screen("balloons")
+tap("Темы")
+tap("Анимация, включено")
+find("Анимация, выключено")
+tap("Новые")
+tap("Каппадокия")
+find("Главная", selected=True)
+still = count_idle_frames("paused")
+assert moving > 2 and still <= 2, (moving, still)

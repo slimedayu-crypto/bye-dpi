@@ -18,6 +18,9 @@ final class Lab {
     final Look look;
     final LinearLayout body;
     final Set<String> hosts;
+    final Map<String,Runnable> chips=new HashMap<>();
+    TextView count;
+    LinearLayout extra;
     Lab(MainActivity ui) {
         this.ui=ui;p=ui.p;look=ui.a;body=ui.body;hosts=p.list("targets");
     }
@@ -26,7 +29,8 @@ final class Lab {
 
     void build() {
         ui.gap(body,20);ui.header(body,"Подбор",31);
-        ui.gap(body,6);ui.note(body,"Цель 200 мс   ·   Предел автовыбора 500 мс");
+        ui.gap(body,7);
+        ui.note(body,"Цель 200 мс   ·   Предел автовыбора 500 мс");
         ui.gap(body,16);
         Strategy profile=p.profile();
         ui.item(ui.panel(body),I.TUNE,profile.title+"  ·  "+p.network(),"Выбрать профиль вручную",()->{
@@ -39,7 +43,14 @@ final class Lab {
         });
         if (running!=null) {
             ui.section(body,"Проверка");
-            ui.add(body,ui.label(step,18,look.text,true));
+            LinearLayout progress=ui.panel(body);
+            LinearLayout line=ui.add(progress,ui.row());ui.pad(line,16,17);
+            if (ui.motion) {
+                ProgressBar spinner=ui.add(line,new ProgressBar(ui),25,25);
+                spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(look.accent));
+            } else ui.icon(line,I.TEST,25,look.accent);
+            ui.gap(line,14);
+            ui.progress=ui.flex(line,ui.label(step,17,look.text,true),W);
             ui.gap(body,15);
             ui.add(body,ui.button("Остановить",false,Lab::cancel));
             ui.gap(body,10);
@@ -57,39 +68,50 @@ final class Lab {
                 if (results!=null) ui.scroll.smoothScrollTo(0,results.getTop());
             });
         }
-        ui.section(body,"Цели   ·   "+hosts.size()+" из "+Trial.LIMIT);
-        if (hosts.isEmpty()) {
-            ui.note(body,"Выбери сервис или добавь домен. Для каждого приложения проверяется главная страница его сайта.");
-            ui.gap(body,12);
-        }
+        ui.gap(body,18);
+        LinearLayout targets=ui.add(body,ui.row());
+        ui.flex(targets,ui.label("Сайты для проверки",18,look.text,true),W);
+        count=ui.add(targets,ui.label("",13,look.accent,true),W,W);
+        ui.gap(body,5);
+        ui.note(body,"Проверяется главная страница сайта.");
+        ui.gap(body,13);
         for (int i=0;i<Trial.APPS.length;i+=2) {
             LinearLayout line=ui.add(body,ui.row());
             line.setBaselineAligned(false);
             for (int j=i;j<=i+1;j++) {
                 if (j!=i) ui.gap(line,10);
                 String[] item=Trial.APPS[j];
-                boolean on=hosts.contains(item[1]);
                 LinearLayout chip=ui.flex(line,ui.row(),W);
-                ui.pad(chip,12,11);chip.setMinimumHeight(ui.dp(48));
-                ui.flex(chip,ui.label(item[0],14,on?look.accent:look.text,true),W);
-                ui.icon(chip,on?I.CHECK:I.PLUS,16,on?look.accent:look.dim);
-                chip.setSelected(on);
-                ui.press(chip,on?look.tint:look.surface,look.radius,on?look.accent:0,()->toggle(item[1]));
+                ui.pad(chip,10,11);chip.setMinimumHeight(ui.dp(52));
+                ui.add(chip,new SiteMark(ui,j),27,27);ui.gap(chip,8);
+                TextView title=ui.flex(chip,ui.label(item[0],14,look.text,true),W);
+                title.setSingleLine();title.setHeight(ui.dp(22));
+                title.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                LinearLayout mark=ui.add(chip,ui.row(),19,19);
+                mark.setGravity(android.view.Gravity.CENTER);
+                Glyph tick=ui.icon(mark,I.CHECK,15,look.onAccent);
+                Runnable bind=()->{
+                    boolean on=hosts.contains(item[1]);
+                    title.setTextColor(on?look.accent:look.text);
+                    tick.setVisibility(on?View.VISIBLE:View.INVISIBLE);
+                    mark.setBackground(ui.shape(on?look.accent:0,12,on?0:Look.mix(look.surface,look.dim,.6f)));
+                    chip.setSelected(on);
+                    chip.setContentDescription(item[0]);
+                    ui.press(chip,on?look.tint:look.surface,look.radius,on?look.accent:look.line,()->toggle(item[1]));
+                    if (on && ui.motion && chip.isAttachedToWindow()) {
+                        mark.setScaleX(.55f);mark.setScaleY(.55f);
+                        mark.animate().scaleX(1).scaleY(1).setDuration(200).setInterpolator(Motion.EASE).start();
+                    }
+                };
+                chips.put(item[1],bind);bind.run();
             }
             ui.gap(body,9);
         }
+        extra=ui.add(body,ui.col());updateTargets();
         ui.add(body,ui.button("Добавить сайт",false,this::addSite));
         if (!p.list("apps").isEmpty()) {
             ui.gap(body,8);
             ui.add(body,ui.button("Из выбранных приложений",false,this::fromApps));
-        }
-        if (!hosts.isEmpty()) {
-            ui.gap(body,11);
-            for (String host:hosts) {
-                LinearLayout row=ui.add(body,ui.row());
-                ui.flex(row,ui.label(host,14,look.dim,false),W);
-                ui.add(row,ui.action(I.CLOSE,"Убрать "+host,look.dim,0,()->toggle(host)),44,44);
-            }
         }
         ui.gap(body,9);
         int count=Integer.bitCount(p.number("enabled",Trial.ALL) & Trial.ALL);
@@ -121,13 +143,7 @@ final class Lab {
                     p.text("stat"+index,""),()->ui.info(strategy.title,p.text("detail"+index,"")));
                 LinearLayout meter=ui.add(scoreCard,ui.row());
                 meter.setPadding(ui.dp(16),0,ui.dp(16),ui.dp(14));
-                String series=p.text("series"+index,"");
-                for (int i=0;i<series.length();i++) {
-                    if (i>0) ui.gap(meter,3);
-                    char state=series.charAt(i);
-                    View bar=ui.flex(meter,new View(ui),6);
-                    bar.setBackground(ui.shape(state=='+'?look.accent:state=='~'?Look.alpha(look.accent,134):state=='!'?0xffed6357:look.line,3,0));
-                }
+                ui.add(meter,new Meter(ui,p.text("series"+index,"")),F,7);
             }
             ui.gap(body,12);ui.add(body,ui.button("Скопировать отчёт",false,()->ui.copy(report)));
         }
@@ -149,12 +165,24 @@ final class Lab {
             p.put("enabled",mask);d.dismiss();ui.preserve();
         });
     }
+    void updateTargets() {
+        count.setText(ui.getString(R.string.site_count,hosts.size(),Trial.LIMIT));
+        extra.removeAllViews();
+        for (String host:hosts) if (!chips.containsKey(host)) {
+            LinearLayout row=ui.add(extra,ui.row());
+            ui.flex(row,ui.label(host,14,look.dim,false),W);
+            ui.add(row,ui.action(I.CLOSE,"Убрать "+host,look.dim,0,()->toggle(host)),44,44);
+        }
+    }
     void toggle(String host) {
         if (!hosts.remove(host)) {
             if (hosts.size()>=Trial.LIMIT) {ui.toast("Можно выбрать до 8 сайтов");return;}
             hosts.add(host);
         }
-        notice="";p.save("targets",hosts);ui.preserve();
+        notice="";p.save("targets",hosts);
+        Runnable change=chips.get(host);
+        if (change!=null) change.run();
+        updateTargets();
     }
     void addSite() {
         EditText field=ui.field("example.org","");
@@ -219,7 +247,7 @@ final class Lab {
         String time=android.text.format.DateFormat.format("dd.MM HH:mm",System.currentTimeMillis()).toString();
         String summary=time+"  ·  "+network+"  ·  "+p.dns().title+"  ·  "+(p.ipv6()?"IPv4 + IPv6":"IPv4")+
             "\n"+String.join(", ",hosts);
-        StringBuilder report=new StringBuilder("Luma 1.0 Beta 3\n"+summary+
+        StringBuilder report=new StringBuilder("Luma 1.0 Beta 4\n"+summary+
             "\nЦель 200 мс · предел 500 мс на каждую попытку\n\n"+addresses);
         List<String> ranking=new ArrayList<>();
         SharedPreferences.Editor save=p.p.edit();

@@ -51,6 +51,7 @@ public class UiTest {
         assertTrue(target("Главная").isSelected());
         assertFalse(target("Настройки").isSelected());
         target("Темы").performClick();
+        capture(390,810).recycle();
         target("Полюс").performClick();
         assertEquals(1,ui.p.number("theme",-1));
         assertSame(Look.ALL[1],ui.a);
@@ -84,7 +85,7 @@ public class UiTest {
     }
 
     @Test public void drawAllScenesAndPages() throws Exception {
-        Bitmap contact=Bitmap.createBitmap(4*200,6*165,Bitmap.Config.ARGB_8888);
+        Bitmap contact=Bitmap.createBitmap(4*200,((Look.ALL.length+3)/4)*165,Bitmap.Config.ARGB_8888);
         Canvas c=new Canvas(contact);
         Set<String> names=new HashSet<>();
         for (int i=0;i<Look.ALL.length;i++) {
@@ -102,6 +103,75 @@ public class UiTest {
             ui.navigate(j);save(capture(390,810),"page"+j);
             capture(320,570).recycle();
         }
+    }
+
+    @Test public void eachSceneMovesAndPausedFramesAreDeterministic() {
+        Bitmap frame=Bitmap.createBitmap(400,330,Bitmap.Config.ARGB_8888);
+        Bitmap shifted=Bitmap.createBitmap(400,330,Bitmap.Config.ARGB_8888);
+        for (Look look:Look.ALL) {
+            LivingScene scene=new LivingScene(look);
+            frame.eraseColor(0);
+            shifted.eraseColor(0);
+            scene.draw(new Canvas(frame),0);
+            scene.draw(new Canvas(shifted),1.23f);
+            assertFalse(look.name,frame.sameAs(shifted));
+            shifted.eraseColor(0);
+            scene.draw(new Canvas(shifted),0);
+            assertTrue(look.name,frame.sameAs(shifted));
+        }
+        frame.recycle();shifted.recycle();
+    }
+
+    private Atmosphere atmosphere() {
+        ViewGroup content=(ViewGroup)ui.scroll.getChildAt(0);
+        ViewGroup frame=(ViewGroup)content.getChildAt(0);
+        return (Atmosphere)frame.getChildAt(1);
+    }
+
+    @Test public void onlyVisibleHomePlaysMotion() {
+        capture(390,810).recycle();
+        Atmosphere scene=atmosphere();
+        scene.onVisibilityAggregated(true);scene.onWindowFocusChanged(true);
+        assertFalse(scene.isPlaying());
+        ui.p.put("motion",true);
+        ui.render(false);
+        capture(390,810).recycle();
+        scene=atmosphere();
+        scene.onVisibilityAggregated(true);scene.onWindowFocusChanged(true);
+        assertTrue(scene.isPlaying());
+        scene.onWindowFocusChanged(false);
+        assertFalse(scene.isPlaying());
+        scene.onWindowFocusChanged(true);
+        assertTrue(scene.isPlaying());
+        scene.onVisibilityAggregated(false);
+        assertFalse(scene.isPlaying());
+        scene.onVisibilityAggregated(true);
+        assertTrue(scene.isPlaying());
+        ui.navigate(MainActivity.SETTINGS);
+        assertFalse(scene.isPlaying());
+    }
+
+    @Test public void galleryFiltersKeepStableIndices() throws Exception {
+        assertEquals(36,Look.ALL.length);
+        assertEquals("Перевал",Look.ALL[0].name);
+        assertEquals("Корона",Look.ALL[23].name);
+        ui.navigate(MainActivity.THEMES);
+        capture(390,810).recycle();
+        target("Новые").performClick();
+        save(capture(390,810),"newthemes");
+        assertTrue(target("Новые").isSelected());
+        target("Ханами").performClick();
+        assertEquals(24,ui.p.number("theme",-1));
+        assertEquals(MainActivity.HOME,ui.page);
+        save(capture(390,810),"hanami");
+        ui.navigate(MainActivity.THEMES);
+        capture(320,570).recycle();
+        target("Светлые").performClick();
+        capture(320,570).recycle();
+        assertNotNull(target("Шёлк"));
+        target("Тёмные").performClick();
+        capture(320,570).recycle();
+        assertNotNull(target("Перевал"));
     }
 
     @Test public void proxyAndVpnHaveIndependentQuicSettings() throws Exception {
@@ -137,6 +207,84 @@ public class UiTest {
         filter.search.setText("");filter.mark(zulu);
         assertSame(alpha,filter.shown.get(0));
         assertTrue(ui.p.list("apps").isEmpty());
+    }
+
+    @Test public void repeatedNavigationReusesTheHomeAndReflectsModeChanges() {
+        View power=target("Подключить"), nav=target("Главная");
+        for(int i=0;i<5;i++) {
+            target("Подбор").performClick();
+            assertTrue(target("Подбор").isSelected());
+            target("Настройки").performClick();
+            target("Главная").performClick();
+            assertSame(nav,target("Главная"));
+            assertSame(power,target("Подключить"));
+        }
+        View proxy=target("SOCKS5");
+        proxy.performClick();
+        assertTrue(proxy.isSelected());
+        assertFalse(ui.p.vpn());
+        assertSame(power,target("Подключить"));
+        assertNull(find(ui.container,"TikTok"));
+        target("Настройки").performClick();
+        assertNotNull(target("Ограничить QUIC · SOCKS5, выключено"));
+        target("Главная").performClick();
+        target("VPN").performClick();
+        assertTrue(target("VPN").isSelected());
+    }
+
+    @Test public void selectionAndProgressKeepTheExistingViews() {
+        ui.navigate(MainActivity.LAB);
+        View site=target("YouTube");
+        site.performClick();
+        assertSame(site,target("YouTube"));
+        assertTrue(site.isSelected());
+        assertTrue(ui.p.list("targets").contains("www.youtube.com"));
+        site.performClick();
+        assertFalse(site.isSelected());
+        Trial trial=new Trial(Collections.singleton("sample.test"),false,Dns.SYSTEM,Trial.ALL,v->{},null);
+        try {
+            Lab.running=trial;Lab.step="Первый этап";Lab.changed();
+            TextView progress=ui.progress;
+            assertNotNull(progress);
+            Lab.step="Второй этап";Lab.changed();
+            assertSame(progress,ui.progress);
+            assertEquals("Второй этап",progress.getText().toString());
+        } finally {
+            trial.cancel();trial.pool.shutdownNow();trial.timer.shutdownNow();Lab.done();
+        }
+    }
+
+    @Test public void reusedRowTracksItsBoundAppAndDoesNotRecreateChildren() {
+        ui.p.put("filter",1);
+        AppPanel panel=new AppPanel(ui,new LinearLayout(ui));
+        panel.count=new TextView(ui);panel.search=new EditText(ui);panel.list=new ListView(ui);
+        AppPanel.Entry one=new AppPanel.Entry("test.a","First"),two=new AppPanel.Entry("test.b","Second");
+        panel.apps.add(one);panel.apps.add(two);
+        panel.icons.put(one.pkg,new android.graphics.drawable.ColorDrawable(Color.RED));
+        panel.icons.put(two.pkg,new android.graphics.drawable.ColorDrawable(Color.BLUE));
+        panel.display();
+        ViewGroup row=(ViewGroup)panel.adapter.getView(0,null,panel.list);
+        ImageView icon=(ImageView)row.getChildAt(0);
+        assertSame(row,panel.adapter.getView(1,row,panel.list));
+        assertSame(icon,row.getChildAt(0));
+        assertSame(panel.icons.get(two.pkg),icon.getDrawable());
+        row.performClick();
+        assertSame(two,panel.shown.get(0));
+        assertEquals(Collections.singleton(two.pkg),ui.p.list("apps"));
+    }
+
+    @Test public void disabledMotionAndSmallScreenLayout() throws Exception {
+        assertFalse(ui.motion);
+        ui.navigate(MainActivity.SETTINGS);
+        assertEquals(1,ui.container.getChildAt(0).getAlpha(),0.001);
+        ui.navigate(MainActivity.HOME);
+        capture(320,570).recycle();
+        assertTrue(target("VPN").isSelected());
+        ui.p.put("motion",true);
+        ui.navigate(MainActivity.LAB);
+        ui.navigate(MainActivity.HOME);
+        assertTrue(target("Главная").isSelected());
+        assertNotNull(target("Подключить"));
     }
 
     @Test public void unsuccessfulRunNeverReplacesSelection() {

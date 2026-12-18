@@ -16,7 +16,8 @@ class Glyph extends View {
     final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     final Path path=new Path();
     final I icon;
-    final int color;
+    private int color;
+    void tint(int value) {if (color!=value) {color=value;invalidate();}}
     Glyph(Context c,I i,int color) {
         super(c); icon=i; this.color=color;
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -77,40 +78,52 @@ class Glyph extends View {
 
     @android.annotation.SuppressLint("ViewConstructor")
     static final class Power extends View {
-        final boolean running, pending, animate;
+        private boolean running, pending;
         final int tint,ink;
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        Power(Context c,Look look,boolean on,boolean pending,boolean animation) {
+        private final ValueAnimator transition=new ValueAnimator();
+        private float state;
+        Power(Screen c,Look look) {
             super(c);
-            this.running=on; this.pending=pending;
-            animate=animation && ValueAnimator.areAnimatorsEnabled() && !c.getSystemService(PowerManager.class).isPowerSaveMode();
             tint=look.light?look.sun:look.accent;
             ink=Color.luminance(tint)>.3f?look.ink:-1;
-            setContentDescription(on?"Отключить":pending?"Подождите":"Подключить");
+            transition.setDuration(410);
+            transition.setInterpolator(Motion.EASE);
+            transition.addUpdateListener(v->{state=(float)v.getAnimatedValue();invalidate();});
+            setFocusable(true);
+            if (c.motion) setOnTouchListener(Motion.PRESS);
+        }
+        void bind(boolean on,boolean busy,boolean animate) {
+            pending=busy;
+            setEnabled(!busy);
+            setContentDescription(busy?"Подождите":on?"Отключить":"Подключить");
+            if (on!=running || !animate) {
+                transition.cancel();
+                if (animate) {transition.setFloatValues(state,on?1:0);transition.start();}
+                else state=on?1:0;
+            }
+            running=on;invalidate();
         }
         @Override public CharSequence getAccessibilityClassName() { return Button.class.getName(); }
+        @Override protected void onDetachedFromWindow() {
+            transition.cancel();state=running?1:0;
+            super.onDetachedFromWindow();
+        }
         @Override public void onDraw(Canvas c) {
             c.scale(getWidth()/100f,getHeight()/100f);
-            if(isPressed()) c.scale(.92f,.92f,50,50);
-            float t=animate?(SystemClock.uptimeMillis()%2400L)/2400f:0;
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.3f);paint.setColor(alpha(tint,95));
-            c.drawCircle(50,50,42,paint);
-            if (running || pending) {
-                paint.setColor(alpha(tint,Math.round(190*(1-t))));
-                c.drawCircle(50,50,41+t*8,paint);
-                paint.setColor(tint); paint.setStrokeWidth(2.5f);
-                c.drawArc(8,8,92,92,360*t,pending?128:58,false,paint);
-            }
+            boolean spin=pending && ((Screen)getContext()).motion && isShown() && getWindowVisibility()==VISIBLE;
+            float angle=spin?(SystemClock.uptimeMillis()%960L)*.375f:-90;
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(alpha(tint,38)); c.drawCircle(50,50,42,paint);
-            paint.setColor(tint); c.drawCircle(50,50,35,paint);
-            paint.setStyle(Paint.Style.STROKE);paint.setColor(ink);paint.setStrokeWidth(3.1f);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            c.drawArc(36,37,64,65,-53,286,false,paint);c.drawLine(50,34,50,50,paint);
-            if (animate && (running || pending) && isShown() && getWindowVisibility()==VISIBLE)
-                postInvalidateDelayed(42);
+            paint.setColor(alpha(tint,32+(int)(32*state)));c.drawCircle(50,50,44,paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeWidth(1f);paint.setColor(alpha(tint,125));c.drawCircle(50,50,44,paint);
+            paint.setColor(tint);paint.setStrokeWidth(2.25f);
+            c.drawArc(6,6,94,94,angle,pending?105:state*360,false,paint);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(tint);
+            c.drawCircle(50,50,36-2*state,paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setColor(ink);paint.setStrokeWidth(3.2f);
+            c.drawArc(36,37,64,65,-53,286,false,paint);c.drawLine(50,33,50,49,paint);
+            if (spin) postInvalidateOnAnimation();
         }
-        @Override protected void drawableStateChanged() { super.drawableStateChanged(); invalidate(); }
     }
 }

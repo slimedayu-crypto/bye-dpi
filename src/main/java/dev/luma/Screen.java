@@ -22,6 +22,9 @@ abstract class Screen extends Activity {
     static final int F=MATCH_PARENT,W=WRAP_CONTENT;
     Look a;
     Prefs p;
+    boolean motion;
+    private final Typeface regular=Typeface.create("sans-serif",Typeface.NORMAL);
+    private final Typeface medium=Typeface.create("sans-serif-medium",Typeface.NORMAL);
     LinearLayout body;
     ScrollView scroll;
     int dp(float x) { return Math.round(x*getResources().getDisplayMetrics().density); }
@@ -53,16 +56,18 @@ abstract class Screen extends Activity {
         if (border!=0) d.setStroke(Math.max(1,dp(.85f)),border);
         return d;
     }
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     void press(View v,int color,int radius,int border,Runnable run) {
         v.setBackground(new RippleDrawable(ColorStateList.valueOf(alpha(a.text,45)),
                 shape(color,radius,border),shape(-1,radius,0)));
         v.setOnClickListener(x->run.run());
+        v.setOnTouchListener(motion?Motion.PRESS:null);
         v.setFocusable(true);
     }
     TextView label(String s,float size,int color,boolean bold) {
         TextView t=new TextView(this);
         t.setText(s); t.setTextSize(size); t.setTextColor(color);
-        t.setTypeface(Typeface.create(bold?"sans-serif-medium":"sans-serif",Typeface.NORMAL));
+        t.setTypeface(bold?medium:regular);
         t.setIncludeFontPadding(false); t.setLineSpacing(0,1.09f);
         t.setGravity(CENTER_VERTICAL); return t;
     }
@@ -77,12 +82,12 @@ abstract class Screen extends Activity {
     }
     void section(LinearLayout parent,String text) {
         gap(parent,21);
-        TextView t=add(parent,label(text.toUpperCase(Locale.ROOT),11.5f,a.dim,true));
+        TextView t=add(parent,label(text.toUpperCase(Locale.ROOT),11.5f,a.accent,true));
         t.setLetterSpacing(.12f); gap(parent,10);
     }
     LinearLayout panel(LinearLayout parent) {
         LinearLayout card=add(parent,col());
-        card.setBackground(shape(a.surface,a.radius,0)); return card;
+        card.setBackground(shape(a.surface,a.radius,a.line)); return card;
     }
     Glyph icon(LinearLayout parent,I icon,int size,int color) {
         return add(parent,new Glyph(this,icon,color),size,size);
@@ -121,35 +126,35 @@ abstract class Screen extends Activity {
         }
         return r;
     }
-    void toggle(LinearLayout parent,String title,String hint,boolean enabled,Runnable onClick) {
+    void toggle(LinearLayout parent,String title,String hint,String key,boolean fallback,BooleanSupplier allowed) {
+        boolean enabled=p.bool(key,fallback);
         LinearLayout r=item(parent,null,title,hint,null);
         gap(r,12);
         LinearLayout track=add(r,row(),46,28);
-        track.setGravity((enabled?END:START)|CENTER_VERTICAL);pad(track,4,0);
-        track.setBackground(shape(enabled?a.accent:a.line,20,0));
+        track.setGravity(START|CENTER_VERTICAL);pad(track,4,0);
         View knob=add(track,new View(this),20,20);
-        knob.setBackground(shape(enabled?a.onAccent:a.dim,14,0));
-        r.setContentDescription(title+(enabled?", включено":", выключено"));
-        r.setSelected(enabled);
-        press(r,0,a.radius,0,onClick);
+        Runnable bind=()->{
+            boolean on=p.bool(key,fallback);
+            track.setBackground(shape(on?a.accent:mix(a.surface,a.dim,.36f),20,0));
+            knob.setBackground(shape(on?a.onAccent:a.surface,14,0));
+            r.setContentDescription(title+(on?", включено":", выключено"));
+            r.setSelected(on);
+        };
+        bind.run();
+        knob.setTranslationX(enabled?dp(18):0);
+        press(r,0,a.radius,0,()->{
+            if (!allowed.getAsBoolean()) return;
+            boolean on=!p.bool(key,fallback);
+            p.put(key,on);motion=Motion.enabled(this,p);
+            bind.run();
+            knob.animate().cancel();
+            if (motion) knob.animate().translationX(on?dp(18):0).setDuration(195).setInterpolator(Motion.EASE).start();
+            else knob.setTranslationX(on?dp(18):0);
+        });
     }
-    void segments(LinearLayout parent,String[] labels,int selected,IntConsumer run) {
-        LinearLayout strip=add(parent,row()); pad(strip,5,5);
-        strip.setBackground(shape(a.surface,a.radius,0));
-        strip.setBaselineAligned(false);
-        for (int i=0;i<labels.length;i++) {
-            int index=i;
-            boolean active=i==selected;
-            LinearLayout option=flex(strip,row(),W);
-            option.setMinimumHeight(dp(46));option.setGravity(CENTER); option.setSelected(active);
-            int color=active?a.onAccent:a.dim;
-            if (labels.length==2 && labels[0].equals("VPN")) {
-                icon(option,i==0?I.SHIELD:I.PROXY,20,color); gap(option,7);
-            }
-            TextView t=add(option,label(labels[i],labels.length==2?15:13,color,true),W,W);
-            t.setGravity(CENTER); pad(t,2,6);
-            press(option,active?a.accent:0,Math.max(4,a.radius-4),0,()->run.accept(index));
-        }
+    ChoiceBar segments(LinearLayout parent,String[] labels,int selected,IntConsumer run) {
+        I[] icons=labels.length==2?new I[]{I.SHIELD,I.PROXY}:null;
+        return add(parent,new ChoiceBar(this,labels,icons,false,selected,run));
     }
     EditText field(String hint,String initial) {
         EditText e=new EditText(this);
