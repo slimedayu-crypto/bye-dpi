@@ -1,7 +1,6 @@
 package dev.luma;
 
 import android.Manifest;
-import android.animation.ValueAnimator;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
@@ -25,22 +24,30 @@ public final class MainActivity extends Screen {
     int page, previous, top, bottom;
     boolean waiting, visible;
     LinearLayout container;
-    TextView clock, totals, proxyStatus;
+    private LinearLayout main;
+    private Home dashboard;
+    private ChoiceBar navigation;
+    // Only lightweight top-level pages are retained. The gallery and app list are transient.
+    private static final class Tab {
+        final LinearLayout root,body;
+        final ScrollView scroll;
+        final Home home;
+        final String network;
+        Tab(MainActivity ui) {
+            root=ui.main;body=ui.body;scroll=ui.scroll;home=ui.dashboard;network=ui.renderNetwork;
+        }
+    }
+    private final Map<Integer,Tab> tabs=new HashMap<>();
+    private String renderNetwork;
+    private final SharedPreferences.OnSharedPreferenceChangeListener preferencesChanged=(data,key)->tabs.clear();
+    TextView progress;
     final Runnable refresh=()->{
-        if (page==HOME || page==LAB) render(false);
-    };
-    final Runnable ticker=new Runnable() {
-        @Override public void run() {
-            if (!visible) return;
-            if (page==HOME && clock!=null && Session.stage==ON && Session.current!=null) {
-                long s=(SystemClock.elapsedRealtime()-Session.since)/1000;
-                clock.setText(String.format(Locale.ROOT,"%02d:%02d:%02d",s/3600,s/60%60,s%60));
-                Relay r=Session.current.relay;
-                if (r!=null && proxyStatus!=null) proxyStatus.setText(r.pump.stats.status());
-                if (r!=null && totals!=null)
-                    totals.setText(getString(R.string.totals,bytes(r.pump.down.get()),bytes(r.pump.up.get())));
-            }
-            Session.main.postDelayed(this,1000);
+        if (!visible) return;
+        if (Lab.running==null) tabs.clear();
+        if (page==HOME && dashboard!=null) dashboard.update();
+        if (page==LAB) {
+            if (Lab.running!=null && progress!=null) progress.setText(Lab.step);
+            else render(false);
         }
     };
     static String bytes(long n) {
@@ -52,6 +59,7 @@ public final class MainActivity extends Screen {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         p=new Prefs(this);
+        p.p.registerOnSharedPreferenceChangeListener(preferencesChanged);
         if (state!=null) {
             page=state.getInt("page"); previous=state.getInt("from"); waiting=state.getBoolean("wait");
         }
@@ -76,7 +84,6 @@ public final class MainActivity extends Screen {
             }
             return in;
         });
-        render(false);
     }
     @Override public void onSaveInstanceState(Bundle b) {
         b.putInt("page",page);b.putInt("from",previous);b.putBoolean("wait",waiting);
@@ -85,12 +92,18 @@ public final class MainActivity extends Screen {
     @Override protected void onStart() {
         super.onStart(); visible=true;
         Session.listener=refresh;
-        render(false); ticker.run();
+        if (dashboard!=null && motion==Motion.enabled(this,p)) dashboard.update();
+        else render(false);
+    }
+    @Override protected void onDestroy() {
+        p.p.unregisterOnSharedPreferenceChangeListener(preferencesChanged);
+        super.onDestroy();
     }
     @Override protected void onStop() {
+        tabs.clear();
         visible=false;
         if (Session.listener==refresh) Session.listener=null;
-        Session.main.removeCallbacks(ticker);
+        if (dashboard!=null) dashboard.stop();
         if (!isChangingConfigurations()) Lab.cancel();
         super.onStop();
     }
@@ -104,6 +117,10 @@ public final class MainActivity extends Screen {
     }
     void navigate(int dest) {
         if (dest==THEMES && page!=THEMES) previous=page;
+        if (dest!=page && page!=APPS && page!=THEMES && main!=null &&
+                Lab.running==null && Session.stage!=STARTING && Session.stage!=STOPPING && progress==null) {
+            tabs.put(page,new Tab(this));
+        }
         page=dest;
         render(true);
     }
@@ -115,8 +132,16 @@ public final class MainActivity extends Screen {
 
     void render(boolean animate) {
         if (isDestroyed() || isFinishing()) return;
-        a=Look.ALL[p.number("theme",0)];
-        container.removeAllViews();
+        Look theme=Look.ALL[p.number("theme",0)];
+        boolean enabled=Motion.enabled(this,p);
+        if (theme!=a || enabled!=motion) tabs.clear();
+        if (dashboard!=null) dashboard.stop();
+        dashboard=null;progress=null;
+        if (main!=null) {main.animate().cancel();container.removeView(main);}
+        if (navigation!=null && (theme!=a || enabled!=motion || page==THEMES)) {
+            container.removeView(navigation);navigation=null;
+        }
+        a=theme;motion=enabled;
         ((View)container.getParent()).setBackgroundColor(a.bg);
         if (Build.VERSION.SDK_INT>=30 && getWindow().getInsetsController()!=null) {
             int flags=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -126,28 +151,45 @@ public final class MainActivity extends Screen {
             int flags=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             decor.setSystemUiVisibility((decor.getSystemUiVisibility()&~flags)|(a.light?flags:0));
         }
-        scroll=null; clock=null; totals=null; proxyStatus=null;
-        LinearLayout main=col();
-        container.addView(main,new LinearLayout.LayoutParams(F,0,1));
-        if (page==APPS) new AppPanel(this,main).build();
-        else {
-            scroll=add(main,new ScrollView(this),F,F);
-            scroll.setVerticalScrollBarEnabled(false);
-            LinearLayout content=col(); scroll.addView(content);
-            if (page==HOME) hero(content);
-            body=add(content,col());
-            pad(body,19,0);
-            if (page==HOME) home();
-            if (page==LAB) new Lab(this).build();
-            if (page==SETTINGS) settings();
-            if (page==THEMES) themes();
-            gap(body,22);
+        renderNetwork=p.network();
+        Tab saved=tabs.remove(page);
+        if (saved!=null && animate && renderNetwork.equals(saved.network)) {
+            main=saved.root;body=saved.body;scroll=saved.scroll;dashboard=saved.home;
+            main.setAlpha(1);main.setTranslationY(0);
+            container.addView(main,0);
+            if (dashboard!=null) dashboard.resume();
+        } else {
+            scroll=null;body=null;
+            main=col();
+            container.addView(main,0,new LinearLayout.LayoutParams(F,0,1));
+            if (page==APPS) new AppPanel(this,main).build();
+            else {
+                scroll=add(main,new ScrollView(this),F,F);
+                scroll.setVerticalScrollBarEnabled(false);
+                LinearLayout content=col(); scroll.addView(content);
+                if (page==HOME) dashboard=new Home(this,content);
+                else {
+                    body=add(content,col());
+                    pad(body,19,0);
+                    if (page==LAB) new Lab(this).build();
+                    if (page==SETTINGS) settings();
+                    if (page==THEMES) themes();
+                    gap(body,22);
+                }
+            }
         }
-        if (page!=THEMES) nav();
-        if (animate && p.bool("motion",true) && ValueAnimator.areAnimatorsEnabled()) {
-            main.setTranslationY(dp(6)); main.setAlpha(.7f);
-            main.animate().translationY(0).alpha(1).setDuration(155).start();
+        if (page!=THEMES) {
+            if (navigation==null) navigation=add(container,new ChoiceBar(this,NAV,SYMBOL,true,page,dest->{
+                if (dest!=page) navigate(dest);
+                else if (scroll!=null) scroll.smoothScrollTo(0,0);
+            }));
+            else navigation.select(page,animate);
         }
+        if (animate && motion) Motion.enter(main,dp(9));
+    }
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level>=TRIM_MEMORY_UI_HIDDEN || level==TRIM_MEMORY_RUNNING_CRITICAL) {tabs.clear();Scape.trim();}
     }
     void preserve() {
         int y=scroll==null?0:scroll.getScrollY();
@@ -156,97 +198,14 @@ public final class MainActivity extends Screen {
         if (s!=null) s.post(()->s.scrollTo(0,y));
     }
 
-    void nav() {
-        add(container,new View(this),F,1).setBackgroundColor(a.line);
-        LinearLayout nav=add(container,row());
-        nav.setGravity(CENTER); nav.setBaselineAligned(false);pad(nav,6,6);
-        for (int i=0;i<NAV.length;i++) {
-            boolean selected=i==page;
-            int c=selected?a.accent:a.dim;
-            int dest=i;
-            LinearLayout tab=flex(nav,col(),W);
-            tab.setGravity(CENTER);tab.setMinimumHeight(dp(57));tab.setSelected(selected);
-            tab.setContentDescription(NAV[i]);
-            press(tab,0,18,0,()->{ if (dest!=page) navigate(dest); else if (scroll!=null) scroll.smoothScrollTo(0,0); });
-            LinearLayout pill=add(tab,row(),47,29);
-            pill.setGravity(CENTER);pill.setBackground(shape(selected?a.tint:0,16,0));
-            icon(pill,SYMBOL[i],21,c);
-            gap(tab,3);
-            TextView text=add(tab,label(NAV[i],11.2f,c,selected));
-            text.setGravity(CENTER); text.setMaxLines(2);
-        }
-    }
-
-    void hero(LinearLayout root) {
-        boolean on=Session.stage==ON;
-        boolean pending=Session.stage==STARTING || Session.stage==STOPPING;
-        int h=Math.min(376,Math.max(284,(int)(getResources().getConfiguration().screenHeightDp*.424f)));
-        FrameLayout frame=add(root,new FrameLayout(this),F,h);
-        frame.addView(new Scape(this,a,false),new FrameLayout.LayoutParams(F,F));
-        LinearLayout layer=col();frame.addView(layer,new FrameLayout.LayoutParams(F,F));
-        LinearLayout head=add(layer,row());pad(head,21,11);
-        icon(head,I.BRAND,27,a.sun);gap(head,8);
-        TextView brand=flex(head,label("Luma",26,-1,true),W);brand.setLetterSpacing(-.025f);
-        add(head,action(I.PALETTE,"Темы",Color.WHITE,0x3821253d,()->navigate(THEMES)),46,46);
-        layer.addView(new Space(this),new LinearLayout.LayoutParams(F,0,1));
-        LinearLayout lower=add(layer,row()); lower.setPadding(dp(21),0,dp(12),dp(9));
-        LinearLayout status=flex(lower,col(),W);
-        String stage=on?(p.vpn()?"Подключено":Session.current.relay.pump.stats.status()):Session.stage==STARTING?"Запуск…":Session.stage==STOPPING?"Остановка…":"Отключено";
-        LinearLayout badge=add(status,row());
-        View dot=add(badge,new View(this),7,7);dot.setBackground(shape(on?0xff7eebba:0xffe3dee4,4,0));
-        gap(badge,7);
-        add(badge,label((p.vpn()?"VPN":"SOCKS5")+"   /   "+p.network(),12.5f,0xfff1edf0,true),W,W);
-        gap(status,6);
-        TextView big=add(status,label(stage,32,-1,true)); big.setTypeface(a.title);big.setLetterSpacing(-.035f);
-        if (on && !p.vpn()) proxyStatus=big;
-        big.setAutoSizeTextTypeUniformWithConfiguration(19,33,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        big.setMaxLines(1);big.setHeight(dp(43));
-        if (on) { gap(status,4); clock=add(status,label("00:00:00",13,a.sun,true)); }
-        Glyph.Power power=add(lower,new Glyph.Power(this,a,on,pending,p.bool("motion",true)),95,95);
-        power.setEnabled(!pending);
-        power.setOnClickListener(v->power());
-        power.setFocusable(true);
-    }
-    void home() {
-        gap(body,16);
-        if (!Session.error.isEmpty()) {
-            note(body,Session.error);gap(body,12);
-        }
-        segments(body,new String[]{"VPN","SOCKS5"},p.vpn()?0:1,i->{
-            if (mutable()) { p.put("vpn",i==0); render(false); }
-        });
-        gap(body,13);
-        LinearLayout card=panel(body);
-        if (!p.vpn() && Session.stage==ON && Session.current!=null) {
-            Relay active=Session.current.relay;
-            item(card,I.SPEED,"Диагностика SOCKS5","Запросы, ответы и ошибки за сеанс",()->{
-                String hint="";
-                ConnectivityManager cm=getSystemService(ConnectivityManager.class);
-                NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());
-                if (caps!=null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
-                    hint="\n\nLuma видит другой VPN. Если он использует этот SOCKS5, исключи Luma в его настройках.";
-                info("Диагностика SOCKS5",active.pump.stats.details()+hint);
-            });
-            separator(card);
-        }
-        Strategy strategy=Session.current==null?p.profile():Session.current.strategy;
-        item(card,I.FLOW,"Профиль · "+strategy.title,strategy.hint,()->navigate(LAB));
-        separator(card);
-        if (p.vpn()) item(card,I.APPS,"Фильтр приложений",p.selection(),()->navigate(APPS));
-        else item(card,I.COPY,Relay.LOOP+":"+p.port(),"SOCKS5 без пароля · скопировать",()->copy(Relay.LOOP+":"+p.port()));
-        separator(card);
-        item(card,I.SHIELD,"DNS · "+p.dns().title,p.ipv6()?"IPv4 и IPv6":"Только IPv4",()->navigate(SETTINGS));
-        gap(body,14);
-        if (Session.stage==ON) {
-            totals=add(body,label("↓ 0 Б    ↑ 0 Б",15,a.accent,true));totals.setGravity(CENTER);
-        } else if (Lab.running!=null) add(body,button("Идёт подбор  ·  Открыть",false,()->navigate(LAB)));
-        else {
-            LinearLayout shortCut=add(body,row()); pad(shortCut,16,15);
-            press(shortCut,a.tint,a.radius,0,()->navigate(LAB));
-            icon(shortCut,I.TEST,22,a.accent); gap(shortCut,12);
-            flex(shortCut,label("Подобрать профиль",15,a.accent,true),W);
-            icon(shortCut,I.NEXT,17,a.accent);
-        }
+    void diagnostics() {
+        if (Session.current==null || Session.current.relay==null) return;
+        String hint="";
+        ConnectivityManager cm=getSystemService(ConnectivityManager.class);
+        NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());
+        if (caps!=null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+            hint="\n\nLuma видит другой VPN. Если он использует этот SOCKS5, исключи Luma в его настройках.";
+        info("Диагностика SOCKS5",Session.current.relay.pump.stats.details()+hint);
     }
     void power() {
         if (Session.stage==ON && Session.current!=null) { Session.current.shutdown(""); return; }
@@ -299,8 +258,7 @@ public final class MainActivity extends Screen {
         flex(title,label("Оформление",24,a.text,true),W);
         add(title,label("24 темы",13,a.dim,false),W,W);
         gap(body,15);
-        toggle(panel(body),"Анимация","Переходы и кнопка питания",p.bool("motion",true),
-            ()->{p.put("motion",!p.bool("motion",true));preserve();});
+        toggle(panel(body),"Анимация","Переходы, нажатия и пейзаж","motion",true,()->true);
         int current=p.number("theme",0);
         for (int i=0;i<Look.ALL.length;i+=2) {
             gap(body,13);
@@ -330,7 +288,17 @@ public final class MainActivity extends Screen {
     void settings() {
         gap(body,20); header(body,"Настройки",31);
         gap(body,17);
-        item(panel(body),I.PALETTE,"Оформление",a.name+"   ·   24 темы",()->navigate(THEMES));
+        LinearLayout appearance=panel(body);
+        LinearLayout banner=add(appearance,row());
+        pad(banner,12,12);
+        Scape tile=add(banner,new Scape(this,a,true),84,57);
+        tile.setBackground(shape(a.sky,13,0));tile.setClipToOutline(true);
+        gap(banner,13);
+        LinearLayout copy=flex(banner,col(),W);
+        add(copy,label("Оформление",17,a.text,true));
+        gap(copy,4); add(copy,label(a.name+"   ·   24 темы",13,a.dim,false));
+        icon(banner,I.NEXT,17,a.dim);
+        press(banner,0,a.radius,0,()->navigate(THEMES));
         section(body,"Подключение");
         LinearLayout group=panel(body);
         item(group,I.SHIELD,"DNS",p.dns().title+(p.dns()!=Dns.SYSTEM?"  ·  HTTPS":""),()->{
@@ -338,21 +306,15 @@ public final class MainActivity extends Screen {
                 i->{p.put("dns",i);preserve();});
         });
         separator(group);
-        toggle(group,"IPv6","Разрешить адреса IPv6",p.ipv6(),()->{
-            if (mutable()) {p.put("v6",!p.ipv6());preserve();}
-        });
+        toggle(group,"IPv6","Разрешить адреса IPv6","v6",false,this::mutable);
         separator(group);
         toggle(group,"Ограничить QUIC · "+(p.vpn()?"VPN":"SOCKS5"),
-                "Блокировать UDP 443 для перехода на TCP. Может мешать видео.",p.quicOff(),()->{
-            if (mutable()) {p.put(p.quicKey(),!p.quicOff());preserve();}
-        });
+                "Блокировать UDP 443 для перехода на TCP. Может мешать видео.",p.quicKey(),p.vpn(),this::mutable);
         separator(group);
         item(group,I.PROXY,"Порт SOCKS5",Relay.LOOP+":"+p.port(),this::port);
         section(body,"Подбор");
-        toggle(panel(body),"Автовыбор","Все сайты за 500 мс или быстрее в трёх проходах",p.bool("auto",true),()->{
-            if (mutable()) { p.put("auto",!p.bool("auto",true));preserve(); }
-        });
-        section(body,"Luma  ·  1.0 Beta 3");
+        toggle(panel(body),"Автовыбор","Все сайты за 500 мс или быстрее в трёх проходах","auto",true,this::mutable);
+        section(body,"Luma  ·  1.0 Beta 4");
         LinearLayout about=panel(body);
         item(about,I.DOCUMENT,"Как это работает",null,()->info("Локальный обход",
             "VPN передаёт трафик выбранных приложений в локальный прокси. SOCKS5 подключается вручную в самом приложении.\n\n"+

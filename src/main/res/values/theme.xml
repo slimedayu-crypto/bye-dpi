@@ -8,4 +8,6 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorAccent">#FFB482</item>
     </style>
+    <string name="network_badge">%1$s  /  %2$s</string>
+    <string name="site_count">%1$d из %2$d</string>
 </resources>
