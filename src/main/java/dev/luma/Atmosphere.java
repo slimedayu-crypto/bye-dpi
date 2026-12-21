@@ -10,7 +10,7 @@ import android.view.View;
 /** Only the home scene owns a clock. No callbacks for thumbnails or cached tabs. */
 @android.annotation.SuppressLint("ViewConstructor")
 final class Atmosphere extends View implements Runnable {
-    private final LivingScene scene;
+    private final Scape base;
     private final Screen ui;
     private final Rect bounds=new Rect();
     private boolean visible, focused, running;
@@ -18,10 +18,10 @@ final class Atmosphere extends View implements Runnable {
     private final BroadcastReceiver saver=new BroadcastReceiver() {
         @Override public void onReceive(Context context,Intent intent) {checkVisibility();}
     };
-    Atmosphere(Screen screen) {
+    Atmosphere(Screen screen,Scape source) {
         super(screen);
         ui=screen;
-        scene=new LivingScene(ui.a);
+        base=source;source.overlay=this;
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
     @Override protected void onAttachedToWindow() {
@@ -71,7 +71,9 @@ final class Atmosphere extends View implements Runnable {
         postOnAnimationDelayed(this,24);
     }
     @Override protected void onDraw(Canvas c) {
+        LivingScene scene=base.layers();
+        if(scene==null)return;
         c.scale(getWidth()/400f,getHeight()/330f);
-        scene.draw(c,elapsed*.001f);
+        scene.draw(c,(elapsed%24000)*.001);
     }
 }

@@ -8,11 +8,11 @@ android {
     compileSdk 36
     ndkVersion '27.0.12077973'
     defaultConfig {
-        applicationId 'dev.slimedayu.luma'
+        applicationId 'dev.slimedayu.luma.fx'
         minSdk 26
         targetSdk 36
-        versionCode 4
-        versionName '1.0.0-beta4'
+        versionCode 5
+        versionName '1.0.0-beta5'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
         externalNativeBuild {
@@ -25,6 +25,7 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     buildTypes {
+        debug { applicationIdSuffix '.debug' }
         release {
             minifyEnabled true
             shrinkResources true
@@ -32,6 +33,7 @@ android {
         }
         preview {
             initWith release
+            applicationIdSuffix '.preview'
             signingConfig signingConfigs.debug
         }
     }
@@ -51,4 +53,13 @@ dependencies {
     androidTestRuntime 'org.robolectric:android-all-instrumented:13-robolectric-9030017-i7'
     androidTestImplementation 'androidx.test:runner:1.7.0'
     androidTestImplementation 'androidx.test.ext:junit:1.3.0'
+}
+
+// The test predecessor has the same ID and signing certificate as preview, never as release.
+android.buildTypes.create('upgradeSeed') {
+    initWith android.buildTypes.debug
+    applicationIdSuffix '.preview'
+}
+androidComponents.onVariants(androidComponents.selector().withBuildType('upgradeSeed')) { variant ->
+    variant.outputs.each { it.versionCode.set(android.defaultConfig.versionCode - 1) }
 }

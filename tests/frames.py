@@ -4,11 +4,12 @@ import math
 import re
 import subprocess
 import sys
+import os
 import time
 import xml.etree.ElementTree as ET
 
 name = sys.argv[1]
-package = 'dev.slimedayu.luma'
+package = os.environ.get('LUMA_PACKAGE', 'dev.slimedayu.luma')
 out = Path("build/device")
 
 
@@ -90,7 +91,7 @@ gallery = locate()
 print(name, 'after scroll', list(gallery), flush=True)
 # Beta 3 is only used for timing and is uninstalled directly from its gallery.
 # Its header scrolls offscreen. In Beta 4 the header stays visible.
-if name == 'beta4':
+if name != 'beta3':
     assert 'Назад' in gallery, gallery
     adb('input', 'tap', *map(str, gallery['Назад']))
     time.sleep(1)

@@ -105,18 +105,22 @@ public class UiTest {
         }
     }
 
-    @Test public void eachSceneMovesAndPausedFramesAreDeterministic() {
+    @Test public void eachSceneMovesAndPausedFramesAreDeterministic() throws IOException {
         Bitmap frame=Bitmap.createBitmap(400,330,Bitmap.Config.ARGB_8888);
         Bitmap shifted=Bitmap.createBitmap(400,330,Bitmap.Config.ARGB_8888);
         for (Look look:Look.ALL) {
-            LivingScene scene=new LivingScene(look);
+            Scape.Frame asset=Scape.read(ui.getAssets(),look,false);
+            assertTrue(look.name,asset.bytes()<=Scape.LIMIT);
+            assertEquals(800,asset.base.getWidth());
+            assertEquals(240,Scape.read(ui.getAssets(),look,true).base.getWidth());
+            LivingScene scene=asset.motion;
             frame.eraseColor(0);
             shifted.eraseColor(0);
             scene.draw(new Canvas(frame),0);
             scene.draw(new Canvas(shifted),1.23f);
             assertFalse(look.name,frame.sameAs(shifted));
             shifted.eraseColor(0);
-            scene.draw(new Canvas(shifted),0);
+            scene.draw(new Canvas(shifted),24);
             assertTrue(look.name,frame.sameAs(shifted));
         }
         frame.recycle();shifted.recycle();
