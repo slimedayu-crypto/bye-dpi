@@ -12,12 +12,12 @@ import java.util.concurrent.*;
 /** Reuse the same illustration across state changes, including the theme picker. */
 @android.annotation.SuppressLint("ViewConstructor")
 final class Scape extends View {
-    static final int LIMIT=7*1024*1024;
+    static final int LIMIT=12*1024*1024;
     static final class Frame {
-        final Bitmap base;
+        final Bitmap base,active;
         final LivingScene motion;
-        Frame(Bitmap base,LivingScene motion){this.base=base;this.motion=motion;}
-        int bytes(){return base.getAllocationByteCount()+(motion==null?0:motion.size);}
+        Frame(Bitmap base,Bitmap active,LivingScene motion){this.base=base;this.active=active;this.motion=motion;}
+        int bytes(){return base.getAllocationByteCount()+(active==null?0:active.getAllocationByteCount())+(motion==null?0:motion.size);}
     }
     private static final LruCache<Integer,Frame> cache=new LruCache<Integer,Frame>(LIMIT) {
         @Override protected int sizeOf(Integer key,Frame value) {return value.bytes();}
@@ -31,8 +31,14 @@ final class Scape extends View {
     private final boolean thumb;
     private final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Rect dest=new Rect();
-    private int key;
+    private volatile int key;
     private Frame image;
+    private float power;
+    void power(float amount) {
+        if(power==amount) return;
+        power=amount;
+        invalidate();
+    }
     Atmosphere overlay;
     LivingScene layers(){return image==null?null:image.motion;}
     private volatile boolean requested;
@@ -40,34 +46,42 @@ final class Scape extends View {
     Scape(Context context,Look look,boolean thumb) {
         super(context);
         this.look=look;this.thumb=thumb;
-        key=look.index()*2+(thumb?1:0);
+        key=look.index()*3+(thumb?1:0);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
-    void bind(Look next) {
-        if (next==look) return;
+    void preview(Look next,boolean connected) {
+        int nextKey=next.index()*3+(connected?1:2);
+        if(key==nextKey) return;
         requested=false;
-        look=next;key=next.index()*2+(thumb?1:0);
+        look=next;key=nextKey;
         image=null;invalidate();
     }
     static Frame read(AssetManager assets,Look look,boolean thumb) throws IOException {
+        return read(assets,look,thumb,true);
+    }
+    static Frame read(AssetManager assets,Look look,boolean thumb,boolean connected) throws IOException {
         String dir="art/"+look.index()+"/";
-        try(InputStream file=assets.open(dir+(thumb?"tile.jpg":"base.jpg"))){
+        if(thumb) return new Frame(decode(assets,dir+(connected?"tile.jpg":"idle.jpg")),null,null);
+        return new Frame(decode(assets,dir+"base.jpg"),decode(assets,dir+"active.jpg"),new LivingScene(assets,dir));
+    }
+    private static Bitmap decode(AssetManager assets,String path) throws IOException {
+        try(InputStream file=assets.open(path)){
             Bitmap base=BitmapFactory.decodeStream(file);
             if(base==null) throw new IOException("Undecodable scene");
             base.prepareToDraw();
-            return new Frame(base,thumb?null:new LivingScene(assets,dir));
+            return base;
         }
     }
     private static Frame render(AssetManager assets,Look look,boolean thumb,int key) {
         Frame frame=cache.get(key);
         if(frame!=null)return frame;
         try {
-            frame=read(assets,look,thumb);
+            frame=read(assets,look,thumb,key%3!=2);
         } catch(IOException e) {
             android.util.Log.w("Luma","Artwork unavailable",e);
             Bitmap solid=Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888);
             solid.eraseColor(look.sky);
-            frame=new Frame(solid,null);
+            frame=new Frame(solid,null,null);
         }
         cache.put(key,frame);
         return frame;
@@ -75,10 +89,10 @@ final class Scape extends View {
     private static void schedule(WeakReference<Scape> ref,Look look,boolean thumb,int key) {
         worker.execute(()->{
             Scape view=ref.get();
-            if (view==null || view.look!=look || !view.requested) return;
+            if (view==null || view.key!=key || !view.requested) return;
             Frame b=render(view.getContext().getAssets(),look,thumb,key);
             view.post(()->{
-                if (view.look!=look || !view.requested || !view.isAttachedToWindow()) return;
+                if (view.key!=key || !view.requested || !view.isAttachedToWindow()) return;
                 view.requested=false;
                 view.image=b;
                 if(view.overlay!=null)view.overlay.invalidate();
@@ -97,10 +111,15 @@ final class Scape extends View {
         super.onDetachedFromWindow();
     }
     @Override protected void onSizeChanged(int w,int h,int oldW,int oldH) {
-        if (thumb) {
-            int width=Math.max(w,Math.round(h*400/330f)),height=Math.max(h,Math.round(w*330/400f));
-            dest.set((w-width)/2,(h-height)/2,(w+width)/2,(h+height)/2);
-        } else dest.set(0,0,w,h);
+        // Crop both layers to exactly the same viewport. Circles stay round on tall phones.
+        float scale=Math.max(w/400f,h/330f);
+        int width=Math.round(scale*400),height=Math.round(scale*330);
+        int x=(w-width)/2,y=(h-height)/2;
+        dest.set(x,y,x+width,y+height);
+    }
+    void placeLayers(Canvas canvas) {
+        canvas.translate(dest.left,dest.top);
+        canvas.scale(dest.width()/400f,dest.height()/330f);
     }
     @Override protected void onDraw(Canvas canvas) {
         if (image==null) image=cache.get(key);
@@ -111,6 +130,13 @@ final class Scape extends View {
                 requested=true;
                 schedule(new WeakReference<>(this),look,thumb,key);
             }
-        } else canvas.drawBitmap(image.base,null,dest,paint);
+        } else {
+            if (image.active==null || power<1) canvas.drawBitmap(image.base,null,dest,paint);
+            if (image.active!=null && power>0) {
+                paint.setAlpha(Math.round(255*power));
+                canvas.drawBitmap(image.active,null,dest,paint);
+                paint.setAlpha(255);
+            }
+        }
     }
 }

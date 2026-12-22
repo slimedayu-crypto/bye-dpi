@@ -12,18 +12,27 @@ import static dev.luma.Track.*;
 final class Artwork {
     final Studio.Board board;
     final int id;
+    final boolean on;
+    final Weather weather;
     final Random rnd;
     final Color accent,sky,haze,sun,ridge,ink,white=Color.WHITE;
     GraphicsContext g;
-    Artwork(Studio.Board board,int id,String[] palette) {
+    Artwork(Studio.Board board,int id,String[] palette,boolean on) {
         this.board=board;this.id=id;rnd=new Random(451+id);
-        accent=Color.web(palette[3]);sky=Color.web(palette[4]);haze=Color.web(palette[5]);
-        sun=Color.web(palette[6]);ridge=Color.web(palette[7]);ink=Color.web(palette[8]);
-        g=context(board.backdrop);
+        this.on=on;
+        weather=new Weather(id);
+        Color blue=Color.web("#172657"), moon=Color.web("#99c5ff");
+        accent=Color.web(palette[3]);
+        sky=on?Color.web(palette[4]):mix(Color.web("#060d28"),Color.web(palette[4]),.21);
+        haze=on?Color.web(palette[5]):mix(blue,Color.web(palette[5]),.45);
+        sun=on?Color.web(palette[6]):mix(moon,Color.web(palette[6]),.19);
+        ridge=on?Color.web(palette[7]):mix(blue,Color.web(palette[7]),.41);
+        ink=on?Color.web(palette[8]):mix(Color.web("#080f22"),Color.web(palette[8]),.35);
+        g=context(on?board.active:board.backdrop);
     }
     GraphicsContext context(Canvas c){
         GraphicsContext ctx=c.getGraphicsContext2D();
-        ctx.scale(2,2);ctx.setLineCap(StrokeLineCap.ROUND);return ctx;
+        if(c==board.active || c==board.backdrop)ctx.scale(Studio.WIDTH/400.,Studio.HEIGHT/330.); else ctx.scale(2,2);ctx.setLineCap(StrokeLineCap.ROUND);return ctx;
     }
     static Color a(Color c,double k){return c.deriveColor(0,1,1,max(0,min(1,k)));}
     static Color mix(Color a,Color b,double t){return a.interpolate(b,t);}
@@ -50,7 +59,22 @@ final class Artwork {
         Canvas layer=new Canvas(w*2,h*2);
         GraphicsContext save=g;g=context(layer);g.translate(w*.5,h*.5);
         draw.run();g=save;
-        board.add(layer,new Track(mode,(float)x,(float)y,(float)dx,(float)dy,(float)rot,(float)phase,(float)cycles,(float)alpha));
+        if(!on)return;
+        int response=switch(id) {
+            case 25 -> LIFT;
+            case 1,13 -> w>400?IGNITE:AMBIENT;
+            case 3,31 -> w>100?DEPART:IGNITE;
+            case 2,14 -> w==42?SURFACE:AMBIENT;
+            case 6,18 -> DEPART;
+            case 7,19,30,34 -> mode==TWIRL?UNFOLD:IGNITE;
+            case 5,17,8,20,9,21,26 -> w>100?SURFACE:AMBIENT;
+            case 32 -> w>100?SWELL:IGNITE;
+            case 10,22 -> w>100?IGNITE:AMBIENT;
+            case 0,12,24,28 -> mode==PULSE?IGNITE:AMBIENT;
+            case 35,27,11,23,29 -> IGNITE;
+            default -> AMBIENT;
+        };
+        board.add(layer,new Track(mode,response,(float)x,(float)y,(float)dx,(float)dy,(float)rot,(float)phase,(float)cycles,(float)alpha));
     }
     void twinkle(double x,double y,double size,double opacity){
         sprite(18,18,PULSE,x,y,0,0,.43,n(1),3+rnd.nextInt(4),opacity,()->{
@@ -61,34 +85,97 @@ final class Artwork {
         for(int k=0;k<count;k++)dot(n(400),n(182),.18+n(.59),a(white,.23+n(.69)));
     }
     void solar(double x,double y,double r) {
-        glow(x,y,r*3.3,a(sun,.72));glow(x,y,r*1.36,a(sun,.84));
+        if(!on){
+            double m=min(19,r*.56);
+            glow(x,y,m*5,a(sun,.39));glow(x,y,m*2,a(sun,.49));
+            // Two curved edges of a crescent leave a clear window on the moving sky.
+            g.save();g.translate(x,y);g.rotate(-28);
+            g.beginPath();g.moveTo(0,-m);
+            g.bezierCurveTo(-1.49*m,-.64*m,-1.18*m,1.14*m,.26*m,.93*m);
+            g.bezierCurveTo(-.65*m,.57*m,-.71*m,-.38*m,0,-m);
+            g.closePath();g.setFill(grad(-m,m,white,sun));g.fill();g.restore();
+            return;
+        }
+        glow(x,y,r*3.3,a(sun,.69));glow(x,y,r*1.36,a(sun,.85));
         dot(x,y,r,grad(y-r,y+r,white,sun));
     }
     void mountains(Color col,double rough,double... heights){
+        // Build a silvery ridgeline and rock striations from one height field.
+        int w=Studio.WIDTH,h=Studio.HEIGHT;
+        int[] data=new int[w*h];
         double step=400./(heights.length-1);
-        g.beginPath();g.moveTo(-1,331);
-        for(int k=0;k<heights.length-1;k++){
-            for(double t=0;t<step;t+=1.5) g.lineTo(k*step+t,heights[k]+(heights[k+1]-heights[k])*t/step+rough*(n(.7)+sin(t*.21)*.24+sin(t*.53)*.15));
+        boolean alpine=id==0||id==1||id==12||id==13||id==24||id==28||id==31;
+        int shade=Weather.rgb(mix(col,ink,.52)), stone=Weather.rgb(col);
+        int snow=Weather.rgb(mix(sun,white,.32)),mist=Weather.rgb(mix(haze,sun,.12));
+        double seed=heights[0]*.166;
+        for(int i=0;i<w;i++){
+            double x=i*400./w;
+            int k=(int)(x/step);
+            double slope=(heights[k+1]-heights[k])/step;
+            double ridgeY=heights[k]+slope*(x-k*step)+rough*(weather.fbm(x*.071,seed,6)-.5)*6.4;
+            double local=x-k*step;
+            double before=k==0?slope:(heights[k]-heights[k-1])/step;
+            double after=k+2==heights.length?slope:(heights[k+2]-heights[k+1])/step;
+            double normal=slope+(before-slope)*max(0,.5-local/step)
+                         +(after-slope)*max(0,local/step-.5);
+            double sunward=tanh((220-x)*.04)*normal;
+            for(int j=max(0,(int)(ridgeY*h/330));j<h;j++){
+                double y=j*330./h,dist=y-ridgeY;
+                if(dist>92){data[i+j*w]=shade;continue;}
+                double xt=x+dist*.43*normal+(weather.noise(x*.12,y*.13)-.5)*2.8;
+                double cracks=weather.fbm(xt*.19,y*.047+seed,6);
+                double strata=weather.fbm(x*.125+seed+cracks*.61,y*.081+cracks*.89,5);
+                double light=Weather.clamp((strata-.45)*3+(cracks-.42)*2.45+sunward*.43);
+                light*=.78+.22*weather.noise(xt*1.12,y*.46);
+                double frost=alpine?Weather.clamp((139+19*(cracks-.5)-y-dist*.1)*.14):0;
+                int color=Weather.mix(shade,stone,.28+light*.82);
+                color=Weather.mix(color,snow,(.1+frost*.74)*light+max(0,1-dist*.45)*.39);
+                data[i+j*w]=Weather.mix(color,mist,Weather.clamp(dist/66)*.37);
+            }
         }
-        g.lineTo(401,heights[heights.length-1]);g.lineTo(401,331);g.closePath();
-        g.setFill(grad(118,265,col,mix(col,ink,.36)));g.fill();
+        var image=new javafx.scene.image.WritableImage(w,h);
+        image.getPixelWriter().setPixels(0,0,w,h,javafx.scene.image.PixelFormat.getIntArgbInstance(),data,0,w);
+        g.drawImage(image,0,0,400,330);
     }
     void pine(double x,double y,double h,Color col){
-        line(x,y,x,y-h,col,h*.025);
-        for(int i=1;i<=17;i++){
-            double width=(.35+n(.7))*h*i*.0085,top=y-h+i*h*.052;
-            shape(col,x,top-h*.19,x+width,top,x,top-h*.027,x-width,top);
+        line(x,y,x,y-h,col,h*.019);
+        int count=h<25?9:30;
+        for(int i=1;i<=count;i++){
+            double u=(double)i/count;
+            double width=h*(.02+.14*u)*(.4+n(.75)),top=y-h+u*h*.94;
+            shape(col,x,top-h*.14,x+width,top,x,top-h*.032,x-width*.89,top+h*.018);
+            if(h<25) continue;
+            for(int side=-1;side<=1;side+=2) {
+                double end=x+side*width*(.73+n(.57)),tip=top+n(h*.042);
+                line(x,top-.064*h,end,tip,col,.74);
+                for(int j=0;j<5;j++) {
+                    double t=j*.17,xx=x+(end-x)*t,yy=top-.062*h+(tip-top+.062*h)*t;
+                    line(xx,yy,xx+side*h*.029,yy+n(h*.054),col,.79);
+                }
+            }
         }
     }
     void lake(double y,double x) {
-        box(0,y,400,331-y,grad(y,270,mix(haze,sun,.24),ink));
-        for(int i=0;i<600;i++) {
+        weather.mirror(this,y,x);
+        for(int i=0;i<770;i++) {
             double xx=n(400),yy=y+n(85);
-            box(xx,yy,n(23),n(.92)+.27,a(abs(xx-x)<n(55)?sun:ridge,.12+n(.56)));
+            box(xx,yy,n(14),n(.57)+.17,a(abs(xx-x)<n(55)?sun:ridge,.09+n(.38)));
         }
-        for(int i=0;i<10;i++){
-            double w=5+n(23);
-            sprite(36,4,PULSE,x-26+n(52),y+2+n(30),7,1,.15,n(1),5+rnd.nextInt(4),.86,()->box(-w/2,-.51,w,1,sun));
+        for(int i=0;i<12;i++){
+            double w=4+n(20);
+            sprite(36,4,PULSE,x-26+n(52),y+2+n(30),7,1,.15,n(1),5+rnd.nextInt(4),.76,()->box(-w/2,-.39,w,.78,sun));
+        }
+    }
+    void finishing() {
+        // Side light, distant fireflies and a vignette preserve the space for controls.
+        g.setFill(new RadialGradient(0,0,200,148,248,false,CycleMethod.NO_CYCLE,
+            new Stop(0,a(ink,0)),new Stop(.61,a(ink,0)),new Stop(1,a(ink,.51))));
+        g.fillRect(0,0,400,330);
+        if(id==6||id==18)return;
+        for(int i=0;i<104;i++) {
+            double x=n(400),y=70+n(174),size=.19+n(.7);
+            if(i%13==0)glow(x,y,4.3,a(sun,.26));
+            dot(x,y,size,a(sun,.12+n(.55)));
         }
     }
     void birds(){
@@ -106,8 +193,8 @@ final class Artwork {
         }
     }
     void paint() {
-        box(0,0,400,330,grad(4,210,sky,haze));
-        stars(92);
+        weather.sky(this,false);
+        stars(145);
         switch(id) {
             case 0,1,12,13 -> alpine();
             case 2,14,11,23 -> space();
@@ -124,7 +211,8 @@ final class Artwork {
             case 31 -> railway();
             default -> throw new IllegalArgumentException();
         }
-        box(0,0,400,95,grad(0,95,a(ink,.76),a(ink,0)));
+        finishing();
+        box(0,0,400,88,grad(0,88,a(ink,.85),a(ink,0)));
         box(0,187,400,144,grad(187,313,a(ink,0),ink));
         box(0,218,400,113,grad(218,287,a(ink,0),a(ink,.63)));
     }
@@ -138,39 +226,62 @@ final class Artwork {
                     for(int k=-255;k<=255;k++){
                         double y=21*sin(k*.024+row*.56)+sin(k*.065)*6+9;
                         Color tint=mix(sun,accent,.19+row*.32);
-                        box(k,-78,1.3,78+y,grad(-70,y,a(tint,0),a(tint,.15+.13*cos(k*.044+row))));
-                        box(k,y,1.3,12,grad(y,y+12,a(tint,.16+.12*cos(k*.044+row)),a(tint,0)));
+                        box(k,-78,1.3,78+y,grad(-70,y,a(tint,0),a(tint,.37+.28*cos(k*.044+row)+.1*sin(k*.37))));
+                        box(k,y,1.3,12,grad(y,y+12,a(tint,.41+.22*cos(k*.044+row)),a(tint,0)));
                     }
                 });
             }
         }
         double x=north?242:233;
-        solar(x,north?119:144,north?18:36);
+        solar(x,north?115:137,north?17:31);
         mountains(mix(haze,ridge,.45),5,154,184,154,184,162,132,177,169,180,152,186);
-        mountains(ridge,4,145,164,124,168,153,184,192,177,147,129,162,149,115);
-        shape(a(sun,.69),43,147,67,124,85,149,70,136,64,142,62,137);
-        shape(a(sun,.59),278,144,301,129,318,147,308,142,298,147,297,138);
+        mountains(ridge,5,145,141,106,145,122,161,168,179,159,139,103,132,115);
         mountains(mix(ridge,ink,.48),2,138,161,185,190,203,198,179,167,149);
         for(int i=0;i<260;i++){
-            double u=n(400);pine(u,210-abs(u-191)*.23,4+n(11),mix(ridge,ink,.6));
+            double u=n(400);pine(u,207-abs(u-191)*.19,5+n(13),mix(ridge,ink,.6));
         }
-        lake(208,x);
+        for(int k=0;k<155;k++) {
+            double xx=n(400),y=183+n(25);
+            oval(xx,y,11+n(33),1+n(6),a(haze,.046));
+        }
+        lake(202,x);
         for(int d=0;d<2;d++){
             g.save();if(d==1){g.translate(400,0);g.scale(-1,1);}
             for(int row=0;row<=1;row++){
                 double w=159-row*46;
                 Color col=mix(ink,ridge,.27-row*.23);
-                shape(col,0,189+row*20,w,221+row*26,0,266+row*30);
-                for(int i=0;i<w;i+=2){
-                    double h=7+(1-i/w)*(25+n(64));
+                double bank=221+row*26;
+                shape(col,0,190+row*21,w,bank,0,255+row*30);
+                for(int k=0;k<170;k++){
+                    double t=n(1),xx=w*t,yy=bank+(1-t)*32;
+                    oval(xx,yy-n(4),2+n(9),.8+n(3),col);
+                    box(xx,yy+n(5),n(14),.4,a(col,.82));
+                }
+                for(int i=0;i<w;i+=4){
+                    double h=6+pow(1-i/w,2)*(41+n(79));
                     pine(i,200+i*.15+row*28,h,col);
                 }
             }
             g.restore();
         }
         if(id==0 || id==13){
-            box(125,199,26,14,ink);shape(ink,121,201,137,187,156,201);
-            box(131,203,5,6,sun);box(141,203,5,6,sun);
+            shape(ink,75,208,165,213,172,216,140,218,75,224);
+            for(int k=0;k<45;k++)oval(94+n(64),213+n(3),3+n(6),n(3),ink);
+            box(119,198,38,16,ink);
+            for(int k=0;k<7;k++)line(119,200+k*2,157,200+k*2,a(haze,.15),.45);
+            shape(mix(ridge,ink,.72),115,202,132,184,152,185,163,201);
+            shape(ink,115,202,132,184,147,202);
+            box(146,183,4,9,ink);
+            line(115,202,132,184,sun,.9);line(132,184,152,185,sun,.8);
+            for(int i=0;i<5;i++) {
+                int xx=122+i*7;
+                box(xx,203,4,6,on?sun:mix(ridge,ink,.48));box(xx+2,203,.6,6,ink);
+                if(on)glow(xx+2,206,7,a(sun,.49));
+            }
+            for(int i=0;i<37;i++){
+                double yy=215+n(26);
+                box(131+n(21),yy,n(7),.5,a(sun,on?.71:.12));
+            }
             sprite(52,52,PULSE,137,207,0,0,.25,.15,6,.77,()->glow(0,0,25,sun));
         }
         if(id==12 || id==13) {
@@ -180,16 +291,23 @@ final class Artwork {
         else birds();
     }
     void space(){
-        box(0,0,400,330,grad(0,302,sky,ink));stars(450);
+        weather.sky(this,true);stars(750);
         for(int i=0;i<12;i++)twinkle(10+n(380),51+n(72),2.6,.95);
         glow(200,153,154,haze);
         if(id==11 || id==23){
             glow(199,155,126,sun);
-            for(int k=0;k<340;k++){
+            for(int k=0;k<(on?1220:106);k++){
                 double q=k*.037,r=85+n(37);
                 line(200+cos(q)*68,155+sin(q)*68,200+r*cos(q),155+r*sin(q),a(sun,n(.32)),.8);
             }
-            dot(200,155,72,sun);dot(201,154,70,ink);
+            dot(200,155,72,sun);dot(on?201:219,on?154:143,70,ink);
+            if(on) {
+                for(int k=0;k<420;k++){
+                    double r=72+n(4),t=n(2*PI);
+                    dot(200+cos(t)*r,155+sin(t)*r,n(1.1),a(sun,.86));
+                }
+                glow(251,104,29,a(sun,.92));glow(251,104,9,white);
+            }
             for(int k=0;k<3;k++) ring(200,155,86+16*k,a(sun,.27-k*.06),.68);
             for(int i=0;i<2;i++) sprite(76,76,ORBIT,200,155,71,71,0,i*.5,1,1,()->{
                 glow(0,0,37,a(sun,.76));glow(0,0,14,white);dot(0,0,2,white);
@@ -199,15 +317,21 @@ final class Artwork {
             for(int pass=0;pass<2;pass++){
                 for(int i=0;i<62;i++){
                     double r=111+i*1.09;
-                    g.setLineWidth(.8);g.setStroke(a(i%3==0?haze:sun,i>30&&i<36?.04:.28+n(.6)));
+                    g.setLineWidth(.8);g.setStroke(a(i%3==0?haze:sun,(on?1:.22)*(i>30&&i<36?.04:.28+n(.6))));
                     g.strokeArc(-r,-r*.22,r*2,r*.44,pass*180,180,javafx.scene.shape.ArcType.OPEN);
                 }
                 if(pass==0){
                     dot(0,0,71,new RadialGradient(0,0,-44,-54,132,false,CycleMethod.NO_CYCLE,new Stop(0,sun),new Stop(.33,haze),new Stop(.61,ridge),new Stop(1,sky)));
-                    for(int i=0;i<36;i++){
-                        double y=n(130)-65,w=sqrt(71*71-y*y);
-                        line(-w,y,w,y,a(sun,.083),n(3));
+                    for(int i=0;i<225;i++){
+                        double y=n(140)-70,w=sqrt(71*71-y*y);
+                        g.setLineWidth(.15+n(1.2));
+                        g.setStroke(a(i%3==0?sky:sun,.033+n(.116)));
+                        g.beginPath();g.moveTo(-w,y);g.quadraticCurveTo(0,y+(71-abs(y))*.19,w,y);g.stroke();
                     }
+                    dot(0,0,71,new RadialGradient(0,0,-48,-49,118,false,CycleMethod.NO_CYCLE,
+                        new Stop(0,a(ink,0)),new Stop(.59,a(ink,.07)),new Stop(1,a(ink,on?.68:.97))));
+                    ring(0,0,71,a(sun,on?.53:.2),.71);
+                    if(on)glow(-43,-56,17,a(sun,.45));
                 }
             }
             g.restore();
@@ -221,7 +345,10 @@ final class Artwork {
     }
     void city(){
         solar(id==35?268:208,135,id==35?41:47);
-        for(int i=0;i<9;i++)box(158,136+6*i,100,1+i*.4,a(haze,.85));
+        if(on && id!=35)for(int i=0;i<8;i++){
+            double half=sqrt(47*47-i*i*36);
+            box(208-half,136+6*i,2*half,1+i*.31,a(haze,.85));
+        }
         if(id==35){
             mountains(mix(sky,haze,.5),3,152,174,138,178,159,181,153);
             lake(188,264);
@@ -253,11 +380,23 @@ final class Artwork {
         for(int row=0;row<3;row++)for(double x=-4;x<400;){
             double w=11+n(20),y=181+29*row-n(34)-abs(200-x)*(.22+n(.33));
             Color col=mix(ridge,ink,row*.42);
-            box(x,y,w,332-y,col);
-            line(x,y,x+w,y,a(sun,.7),.85);
+            Color wall=mix(col,sky,.41);
+            box(x,y,w,332-y,grad(y,270,col,ink));
+            box(x<200?x:x+w*.72,y,w*.28,332-y,wall);
+            for(int k=0;k<4;k++)box(x+w*k*.25,y,1,242-y,a(ink,.29));
+            line(x,y,x+w,y,a(sun,on?.78:.29),.85);
+            if((int)x%3==0) {
+                box(x+2,y-4,w*.45,4,wall);
+                if(on) {
+                    double sign=x+(x<200?w-5:2);
+                    box(sign,y+9,4,17,haze);
+                    glow(sign+2,y+16,18,a(haze,.68));
+                    for(int k=0;k<4;k++)box(sign+.8,y+10+4*k,2.4,2,sun);
+                }
+            }
             if(n(1)<.33) {line(x+4,y,x+4,y-21,col,1.5);twinkle(x+4,y-21,1.7,.96);}
             for(double xx=x+3;xx<x+w-2;xx+=4)for(double yy=y+6;yy<265;yy+=6)
-                if(n(1)>.68)box(xx,yy,2,3,a(n(1)>.59?sun:haze,.5+n(.5)));
+                if(n(1)>.68)box(xx,yy,1.58,2.4,a(n(1)>.59?sun:haze,(on?.54:.09)+n(on?.46:.21)));
             x+=w+n(3);
         }
         if(id==15)rain();
@@ -297,7 +436,14 @@ final class Artwork {
                 g.beginPath();g.moveTo(-2,y);g.bezierCurveTo(155,y+76,251,y-85,404,y+9);
                 g.lineTo(404,332);g.lineTo(-2,332);g.closePath();
                 g.setFill(grad(y-27,y+46,mix(sun,ridge,.42+i*.09),mix(ridge,ink,.32+i*.13)));g.fill();
-                g.setLineWidth(.87);g.setStroke(a(sun,.81));g.stroke();g.restore();
+                g.setLineWidth(.87);g.setStroke(a(sun,.81));g.stroke();
+                for(int k=0;k<31;k++){
+                    double yy=y+k*.91;
+                    g.beginPath();g.moveTo(-2,yy);
+                    g.bezierCurveTo(155,yy+76,251,yy-85,404,yy+9);
+                    g.setLineWidth(.39);g.setStroke(a(sun,.26-k*.008));g.stroke();
+                }
+                g.restore();
             }
             if(id==16)for(int i=0;i<3;i++){
                 double x=221+29*i,y=129-i*2;oval(x,y,8,4,ink);dot(x-2,y-3,3,ink);
@@ -308,11 +454,11 @@ final class Artwork {
         for(int i=0;i<16;i++)sprite(68,4,GLIDE,-30,72+n(121),460,3,0,n(1),1+i%3,.48,()->box(-29,0,58,.5+n(.92),sun));
     }
     void signal(){
-        box(0,0,400,330,grad(0,318,sky,ink));glow(201,163,185,a(haze,.91));
+        weather.sky(this,true);glow(201,163,185,a(haze,.59));
         if(id==5 || id==17){
             for(int i=0;i<5;i++)ring(200,163,24+i*19,a(sun,.17),.8);
             for(int i=1;i<80;i++){
-                double x=5*i,h=4+pow(abs(sin(i*.124)),2)*(8+n(75));
+                double x=5*i,h=4+pow(abs(sin(i*.124)),2)*(8+n(75))*(on?1:.086);
                 Color col=mix(haze,sun,h/91);
                 box(x,162-h,2.5,h,col);box(x,166,2.5,h*.68,a(col,.41));
             }
@@ -342,7 +488,15 @@ final class Artwork {
             for(int i=0;i<4;i++)sprite(116,116,TWIRL,200,158,0,0,360,i*.25,2,.8,()->{
                 line(0,0,49,0,sun,1);dot(49,0,3,sun);glow(49,0,9,sun);
             });
-            ring(200,158,49,sun,.73);glow(200,158,36,sun);
+            ring(200,158,49,sun,.73);
+            if(on) {
+                glow(200,158,36,sun);
+                for(int k=0;k<6;k++){
+                    double x=48+n(304),y=79+n(124);
+                    line(200,158,x,y,a(sun,.59),.61);
+                    ring(x,y,3.3,sun,.85);dot(x,y,1.4,sun);glow(x,y,9,a(sun,.68));
+                }
+            }
         }else{
             for(int j=0;j<3;j++){
                 int row=j;
@@ -363,7 +517,8 @@ final class Artwork {
     void pixel(){
         for(int i=0;i<110;i+=5){
             int r=5*(int)(sqrt(55*55-(55-i)*(55-i))/5);
-            box(212-r,81+i,2*r,i>60?3:5,sun);
+            if(on) box(212-r,81+i,2*r,i>60?3:5,sun);
+            else if(i<85)box(212-r*.58,81+i,4+abs(i-41)*.28,5,sun);
         }
         for(int j=0;j<3;j++)for(int x=0;x<400;x+=8){
             double y=8*(int)(20+4*j+3*sin(x*.031+j)+n(1.82));
@@ -372,15 +527,29 @@ final class Artwork {
         for(int j=0;j<3;j++){
             int x=(id==18?91:249)+j*21,y=j==1?132:148;
             box(x,y,19,72,ink);for(int k=0;k<3;k++)box(x+k*7,y-6,5,6,ink);
-            box(x+8,y+7,4,9,sun);box(x+8,y-22,2,19,ink);
+            for(int k=0;k<6;k++) {
+                box(x+4+10*(k%2),y+6+11*(k/2),3,6,on?sun:ridge);
+                box(x+1,y+13+11*(k/2),16,2,mix(ridge,ink,.55));
+            }
+            box(x+8,y-22,2,19,ink);
             box(x+10,y-22,13,7,haze);
+        }
+        if(on)for(int k=0;k<6;k++) {
+            double x=29+n(335),y=67+n(85);
+            sprite(53,48,PULSE,x,y,3,5,.37,n(1),2,1,()->{
+                for(int i=0;i<13;i++){
+                    double t=2*i*PI/13;
+                    box(17*cos(t),17*sin(t),3,3,sun);
+                    box(11*cos(t),11*sin(t),2,2,accent);
+                }
+            });
         }
         for(int i=0;i<7;i++)sprite(59,24,GLIDE,-28,59+n(60),456,0,0,i/7.,1+i%2,.72,()->{
             box(-23,0,46,5,sun);box(-13,-5,26,5,sun);box(-8,-10,11,6,sun);
         });
     }
     void jewel(){
-        box(0,0,400,330,grad(0,330,sky,ink));glow(200,154,164,haze);
+        weather.sky(this,true);glow(200,154,164,a(haze,.67));
         if(id==34){
             stars(234);
             for(int j=0;j<6;j++)ring(200,156,48+j*17,a(sun,j%2==0?.51:.78),.75);
@@ -434,6 +603,19 @@ final class Artwork {
                     g.bezierCurveTo(-63,-102,-135,32,14,25);
                     g.lineTo(245,5);g.lineTo(245,106);g.lineTo(-245,106);g.closePath();
                     g.setFill(mix(ridge,ink,row*.117));g.fill();g.setLineWidth(row==0?4:1);g.setStroke(a(sun,.88-row*.088));g.stroke();
+                    if(row==0) {
+                        for(int k=0;k<1500;k++){
+                            double t=n(1),u=1-t;
+                            double x=-245*u*u*u-3*139*u*u*t+24*u*t*t+22*t*t*t;
+                            double y=-91*u*u*u-291*u*u*t-321*u*t*t-25*t*t*t;
+                            double r=1+n(10);
+                            dot(x+n(14)-7,y+n(r*2)-r,n(2.3),a(sun,.38+n(.61)));
+                        }
+                    }
+                    if(row%3==1)for(int k=0;k<135;k++){
+                        double t=n(1);
+                        oval(12+221*t,22-17*t+n(4),n(5),.47,a(sun,n(.81)));
+                    }
                     g.translate(0,6);
                     }
                 });
@@ -444,7 +626,11 @@ final class Artwork {
             shape(ink,282,101,296,101,304,204,274,204);
             for(int i=0;i<3;i++)box(287,118+i*22,5,8,sun);
             box(277,101,25,5,ink);box(280,84,19,17,ink);box(277,83,24,4,ink);
-            box(288,70,3,13,ink);box(283,87,13,13,sun);glow(289,94,31,sun);
+            box(288,70,3,13,ink);box(283,87,13,13,on?sun:sky);
+            if(on)glow(289,94,31,sun);
+            for(int i=0;i<5;i++)line(279,104+i*17,298,104+i*17,a(haze,.55),1);
+            for(int i=0;i<7;i++)line(276+4*i,98,276+4*i,103,ink,.84);
+            line(275,97,304,97,ink,1.2);
             sprite(316,108,SWAY,134,101,0,16,-6,.15,3,.57,()->shape(a(sun,.46),155,-7,-158,-36,-158,35));
             for(int k=0;k<19;k++)pine(316+n(95),203,32+n(59),ink);
             if(id==22)rain();else {
@@ -459,7 +645,7 @@ final class Artwork {
     void garden(){
         solar(231,130,43);
         mountains(mix(ridge,sky,.72),2,193,170,104,104,159,192,184,203,198);
-        shape(a(sun,.85),113,146,134,104,150,104,190,146,166,133,168,145,148,123,139,138,128,133);
+
         mountains(mix(ridge,ink,.43),4,156,179,193,169,178,157);
         lake(190,236);
         if(id==24){
@@ -474,7 +660,10 @@ final class Artwork {
             shape(ink,0,161,40,112,111,81,60,116,106,111,36,136,0,214);
             for(int j=0;j<2;j++)for(int i=0;i<230;i++){
                 double x=n(139),y=128-x*.41+n(32)-17;
-                dot(j==0?x:411-x*.65,y+j*36,1+n(6.8),mix(ridge,sun,n(.81)));
+                double xx=j==0?x:411-x*.65;
+                Color pink=mix(ridge,sun,n(.81));
+                for(int k=0;k<12;k++)dot(xx+n(13)-6,y+j*36+n(12)-6,.6+n(2.2),mix(pink,white,n(.36)));
+                if(i%8==0)glow(xx,y+j*36,7,a(sun,.24));
             }
         }else {
             for(int i=0;i<22;i++){
@@ -489,6 +678,13 @@ final class Artwork {
                 g.restore();
             }
         }
+        if(on)for(int i=0;i<6;i++){
+            double x=45+i*62,y=133+19*sin(x*.029);
+            sprite(38,46,SWAY,x,y,2,5,6,i*.14,2,.88,()->{
+                glow(0,0,18,a(sun,.92));oval(0,0,4.5,6,sun);
+                box(-3,-7,6,1,ink);box(-3,6,6,1,ink);line(0,6,0,11,haze,1);
+            });
+        }
         for(int i=0;i<18;i++)sprite(14,11,PASS,n(360),51,52,193,106,n(1),2+i%2,.82,()->{
             Color col=id==24?Color.web("#ffd2d6"):mix(ridge,sun,n(.64));
             oval(0,0,2+n(3),1+n(1.5),col);
@@ -502,7 +698,13 @@ final class Artwork {
             mountains(col,4,y-11,y+3,y+9,y+12,y-7,y+8,y,y-9);
             for(int j=0;j<35;j++){
                 double x=n(403),h=n(41);
-                shape(col,x-12,y+22,x,y-h,x+14,y+24);
+                double r=3+n(7);
+                Color face=mix(col,sun,.21);
+                shape(col,x-14,y+22,x-6,y-h+11,x-r*.47,y-h,x+r*.47,y-h,x+6,y-h+14,x+15,y+24);
+                shape(a(face,.8),x-14,y+22,x-6,y-h+11,x-r*.47,y-h,x-3,y-h+12,x-5,y+18);
+                oval(x,y-h,r,r*.32,mix(ink,col,.5));
+                for(int k=0;k<7;k++)line(x-5+n(7),y-h+9+n(14),x+n(12)-7,y+15,a(ink,.12),.42);
+                if(j%4==1)for(int k=0;k<3;k++)box(x-3+k*2,y+5,1,1.4,on?sun:ink);
             }
         }
         balloon(66,125,.58,ridge,.1);balloon(163,98,.24,ink,.27);
@@ -519,7 +721,16 @@ final class Artwork {
                 g.lineTo(w*.15,44);g.bezierCurveTo(w,6,w,-40,0,-40);
                 g.setFill(i%2==0?grad(-40,46,col,mix(col,ink,.39)):grad(-40,43,white,sun));g.fill();
             }
-            box(-7,42,14,4,ink);
+            for(int i=-4;i<=4;i++){
+                double width=i*9.7;
+                g.beginPath();g.moveTo(0,-40);
+                g.bezierCurveTo(width,-40,width,6,width*.15,44);
+                g.setLineWidth(.59);g.setStroke(a(ink,.48));g.stroke();
+            }
+            for(int i=-1;i<=1;i+=2)line(i*13,36,i*5,55,ink,.76);
+            for(int i=0;i<3;i++)line(-5,56+i*2,5,56+i*2,a(sun,.67),.44);
+            glow(-12,-16,23,a(sun,.4));box(-7,42,14,4,ink);
+            glow(0,40,12,a(Color.ORANGE,.96));
         });
     }
     void reef(){
@@ -561,20 +772,30 @@ final class Artwork {
         if(id==27){
             for(int j=0;j<28;j++){double w=n(112);pine(j%2==0?w:400-w,240,179-w*.87,ink);}
             glow(178,201,91,a(accent,.64));
-            shape(Color.ORANGERED,111,229,151,154,213,164,245,230);
-            shape(accent,108,229,151,154,192,232);shape(sun,142,233,151,167,182,231);
+            shape(on?Color.ORANGERED:ridge,111,229,151,154,213,164,245,230);
+            shape(on?accent:haze,108,229,151,154,192,232);shape(on?sun:ink,142,233,151,167,182,231);
+            for(int i=0;i<6;i++)line(154+10*i,157+i*1.49,194+i*9,230,a(ink,.23),.76);
+            if(on)glow(165,202,56,a(sun,.64));
             line(151,154,213,164,sun,2);line(143,145,193,231,ink,2);
             line(157,145,102,231,ink,2);
             for(int j=0;j<11;j++)sprite(27,27,PULSE,71+n(245),133+n(87),14,9,.3,n(1),3+j%4,1,()->{
                 glow(0,0,11,a(sun,.64));dot(0,0,1.73,sun);
             });
         }else{
-            dot(112,96,26,mix(sky,haze,.43));
+            if(on) {
+                dot(112,96,26,mix(sky,haze,.43));
+                for(int i=0;i<9;i++) {
+                    double x=77+n(169),y=73+n(65);
+                    twinkle(x,y,2.7,.93);
+                    if(i>0)line(x,y,164,125,a(sun,.53),.61);
+                }
+                shape(a(sun,.21),298,105,338,15,397,28,309,113);
+            }
             dot(253,177,49,mix(ridge,sun,.69));box(204,173,98,52,ink);
             line(238,170,275,134,ink,16);line(248,165,305,106,ink,12);
             line(252,164,307,110,haze,2);line(300,101,311,112,sun,7);
             box(199,167,108,7,ink);box(200,168,106,1,sun);
-            for(int i=0;i<5;i++)box(215+i*17,181,5,9,sun);
+            for(int i=0;i<5;i++)box(215+i*17,181,5,9,on?sun:ridge);
             for(int i=0;i<21;i++)pine(327+n(86),226,n(98),ink);
             sprite(80,38,GLIDE,362,56,-211,73,0,.53,3,.97,()->{
                 for(int i=0;i<14;i++)line(-29+i*4,10-i*1.4,-25+i*4,8.6-i*1.4,a(sun,1-i/14.),1.4-i*.07);

@@ -11,8 +11,8 @@ android {
         applicationId 'dev.slimedayu.luma.fx'
         minSdk 26
         targetSdk 36
-        versionCode 5
-        versionName '1.0.0-beta5'
+        versionCode 6
+        versionName '1.0.0-beta6'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
         externalNativeBuild {
