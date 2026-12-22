@@ -11,7 +11,7 @@
             <category android:name="android.intent.category.LAUNCHER"/>
         </intent>
     </queries>
-    <application android:label="Luma" android:theme="@style/App" android:icon="@drawable/launcher"
+    <application android:label="Luma FX" android:theme="@style/App" android:icon="@drawable/launcher"
         android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:fullBackupContent="@xml/backup" android:dataExtractionRules="@xml/data" android:usesCleartextTraffic="false" android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">

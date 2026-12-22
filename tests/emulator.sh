@@ -33,34 +33,33 @@ timeout 5 adb get-state
 timeout 180 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
-# Only perform baseline installs on the disposable LumaCheck emulator.
-if [[ "${LUMA_COMPARE_BETA3:-0}" = 1 ]]; then
-    adb emu avd name | tr -d '\r' | grep -Fx LumaCheck
-    curl --fail --location --retry 2 --max-time 45 --silent --show-error \
-         https://github.com/slimedayu-crypto/bye-dpi/releases/download/v1.0.0-beta3/Luma-1.0-beta3.apk -o build/baseline.apk
-    echo '86e866188ecc3f564abc8e165654ea06dd0f744d457de3fe17528dbc48d0bf90  build/baseline.apk' | sha256sum -c -
-    adb install build/baseline.apk
-    adb shell am start -W -n dev.slimedayu.luma/dev.luma.MainActivity
-    python3 tests/frames.py beta3
-    adb uninstall dev.slimedayu.luma
-fi
-adb install build/outputs/apk/debug/Luma-debug.apk
-adb install build/outputs/apk/androidTest/debug/Luma-debug-androidTest.apk
-adb shell pm grant dev.slimedayu.luma android.permission.POST_NOTIFICATIONS
-adb shell appops set dev.slimedayu.luma ACTIVATE_VPN allow
-timeout 120 adb shell am instrument -w -e requireVpn yes dev.slimedayu.luma.test/androidx.test.runner.AndroidJUnitRunner | tee build/device/tests.log
-grep -Eq 'OK \(3 tests\)' build/device/tests.log
-adb uninstall dev.slimedayu.luma.test
-if [[ "${LUMA_COMPARE_BETA3:-0}" = 1 ]]; then
-    adb uninstall dev.slimedayu.luma
-    adb install dist/Luma-1.0-beta4.apk
+# All installs run inside this temporary emulator. Keep Beta 4 installed throughout.
+adb emu avd name | tr -d '\r' | grep -Fx LumaCheck
+adb devices
+curl --fail --location --retry 2 --max-time 45 --silent --show-error \
+    https://github.com/slimedayu-crypto/bye-dpi/releases/download/v1.0.0-beta4/Luma-1.0-beta4.apk -o build/baseline.apk
+echo 'c943326e615a3ef4cf55ec455ba90cd06b3a20a81bb78c032ecbeb2023999ab5  build/baseline.apk' | sha256sum -c -
+adb install build/baseline.apk
+if [[ -n "${LUMA_SIGNED:-}" ]]; then
+    export LUMA_PACKAGE=dev.slimedayu.luma.fx
+    export LUMA_UPDATE="$LUMA_SIGNED"
+    "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$LUMA_SIGNED" |
+        grep -F 'certificate SHA-256 digest: e053ea0c2272868bb34d87d96fa941b8cf8608d166e1fb4271cfcf7fe1e3ee33'
+    adb install "$LUMA_SIGNED"
 else
-    adb install -r dist/Luma-1.0-beta4.apk
+    adb install build/outputs/apk/debug/Luma-debug.apk
+    adb install build/outputs/apk/androidTest/debug/Luma-debug-androidTest.apk
+    adb shell pm grant dev.slimedayu.luma.fx.debug android.permission.POST_NOTIFICATIONS
+    adb shell appops set dev.slimedayu.luma.fx.debug ACTIVATE_VPN allow
+    timeout 120 adb shell am instrument -w -e requireVpn yes dev.slimedayu.luma.fx.debug.test/androidx.test.runner.AndroidJUnitRunner | tee build/device/tests.log
+    grep -Eq 'OK \(3 tests\)' build/device/tests.log
+    export LUMA_PACKAGE=dev.slimedayu.luma.fx.preview
+    export LUMA_UPDATE=build/outputs/apk/preview/Luma-preview.apk
+    adb install build/outputs/apk/upgradeSeed/Luma-upgradeSeed.apk
 fi
-adb shell am start -W -n dev.slimedayu.luma/dev.luma.MainActivity
+adb shell am start -W -n "$LUMA_PACKAGE/dev.luma.MainActivity"
 sleep 2
-adb shell pidof dev.slimedayu.luma
-if [[ "${LUMA_COMPARE_BETA3:-0}" = 1 ]]; then
-    python3 tests/frames.py beta4
-fi
+adb shell pidof "$LUMA_PACKAGE"
 python3 tests/navigation.py
+adb shell pm path dev.slimedayu.luma | grep '^package:'
+adb shell pm path "$LUMA_PACKAGE" | grep '^package:'

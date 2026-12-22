@@ -18,7 +18,6 @@ final class Home {
     private final TextView status, network, clock;
     private final View dot;
     private final Glyph.Power power;
-    private final SkyLight sky;
     private final ChoiceBar modes;
     private final LinearLayout details;
     private TextView totals;
@@ -30,16 +29,15 @@ final class Home {
         this.ui=ui;prefs=ui.p;a=ui.a;
         int h=Math.min(380,Math.max(260,Math.round(ui.getResources().getConfiguration().screenHeightDp*.427f)));
         FrameLayout frame=ui.add(content,new FrameLayout(ui),F,h);
-        frame.addView(new Scape(ui,a,false),new FrameLayout.LayoutParams(F,F));
-        Atmosphere atmosphere=new Atmosphere(ui);
+        Scape background=new Scape(ui,a,false);
+        frame.addView(background,new FrameLayout.LayoutParams(F,F));
+        Atmosphere atmosphere=new Atmosphere(ui,background);
         frame.addView(atmosphere,new FrameLayout.LayoutParams(F,F));
         ui.scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{ if ((y>=frame.getHeight())!=(oldY>=frame.getHeight())) atmosphere.checkVisibility(); });
-        sky=new SkyLight(ui);
-        frame.addView(sky,new FrameLayout.LayoutParams(F,ui.dp(Math.round(h*.41f))));
         LinearLayout layer=ui.col();frame.addView(layer,new FrameLayout.LayoutParams(F,F));
         LinearLayout header=ui.add(layer,ui.row());ui.pad(header,20,12);
         ui.icon(header,I.BRAND,26,a.sun);ui.gap(header,7);
-        TextView brand=ui.flex(header,ui.label("Luma",25,-1,true),W);brand.setLetterSpacing(-.035f);
+        TextView brand=ui.flex(header,ui.label("Luma FX",25,-1,true),W);brand.setLetterSpacing(-.035f);
         LinearLayout palette=ui.add(header,ui.row(),W,44);
         ui.pad(palette,14,0);palette.setContentDescription("Темы");
         ui.press(palette,0x50121828,24,0x41ffffff,()->ui.navigate(MainActivity.THEMES));
@@ -71,7 +69,6 @@ final class Home {
         details=ui.add(body,ui.col());
         ui.gap(body,18);
         update();
-        sky.play();
     }
 
     void resume() {
@@ -80,7 +77,6 @@ final class Home {
     }
     void stop() {
         Session.main.removeCallbacks(ticker);
-        sky.stop();
     }
 
     void update() {
@@ -89,7 +85,6 @@ final class Home {
         boolean on=Session.stage==ON;
         boolean changed=stage!=null && (stage!=Session.stage || vpn!=prefs.vpn());
         boolean modeChanged=stage!=null && vpn!=prefs.vpn();
-        boolean switchedOn=stage!=null && stage!=ON && on;
         stage=Session.stage;vpn=prefs.vpn();
         boolean busy=stage==STARTING || stage==STOPPING;
         modes.select(vpn?0:1,true);
@@ -100,7 +95,6 @@ final class Home {
         status.setText(value);
         if (changed && ui.motion) Motion.enter(status,ui.dp(4));
         power.bind(on,busy,ui.motion && changed);
-        if (switchedOn) sky.play();
         clock.setVisibility(on?View.VISIBLE:View.GONE);
         Session.main.removeCallbacks(ticker);
         // Keep the dashboard still during short starting/stopping transitions.

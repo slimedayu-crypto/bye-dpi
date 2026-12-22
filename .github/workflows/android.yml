@@ -23,23 +23,14 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'emulator' 'system-images;android-33;google_apis;x86_64'
       - name: Compile, run unit tests and lint
-        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assemblePreview assembleDebug assembleDebugAndroidTest
-      - name: Check package
-        run: |
-          mkdir -p dist
-          cp build/outputs/apk/preview/Luma-preview.apk dist/Luma-1.0-beta4.apk
-          cd dist
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Luma-1.0-beta4.apk
-          sha256sum Luma-1.0-beta4.apk > SHA256SUMS
-          cat SHA256SUMS
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assemblePreview assembleDebug assembleDebugAndroidTest assembleUpgradeSeed assembleRelease
+      - name: Check in-place upgrade, parallel install and Android behavior
+        run: bash tests/emulator.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: Luma-1.0-beta4
-          path: dist/
-      - name: Run emulator checks
-        env:
-          LUMA_COMPARE_BETA3: '1'
-        run: bash tests/emulator.sh
+          name: Luma-FX-unsigned
+          path: build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

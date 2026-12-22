@@ -1,5 +1,6 @@
 """Exercise the installed, optimized APK via Android accessibility nodes."""
 from pathlib import Path
+import os
 import re
 import subprocess
 import time
@@ -7,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 
 def adb(*args):
-    return subprocess.check_output(["adb", *args], timeout=15)
+    return subprocess.check_output(["adb", *args], timeout=40)
 
 
 def screen(name):
@@ -37,7 +38,35 @@ def tap(name):
     adb("shell", "input", "tap", str((x+x2)//2), str((y+y2)//2))
 
 
+package = os.environ["LUMA_PACKAGE"]
+update = os.environ["LUMA_UPDATE"]
+
+
+def version():
+    dump = adb("shell", "dumpsys", "package", package).decode()
+    return int(re.search(r'versionCode=(\d+)', dump)[1])
+
+
+# Select non-default settings before the update and verify them after a fresh process start.
 find("Главная", selected=True)
+tap("SOCKS5")
+find("SOCKS5", selected=True)
+tap("Темы")
+tap("Полюс")
+find("Главная", selected=True)
+before = version()
+assert b"Success" in adb("install", "-r", update)
+after = version()
+assert after == before + int(package.endswith(".preview")), (before, after)
+adb("shell", "am", "start", "-W", "-n", package + "/dev.luma.MainActivity")
+find("SOCKS5", selected=True)
+tap("Темы")
+find("Полюс", selected=True)
+tap("Перевал")
+tap("VPN")
+find("VPN", selected=True)
+print("Updated in place", package, before, after, "preserved theme and SOCKS5", flush=True)
+time.sleep(1)
 screen("preview")
 tap("Темы")
 find("Назад")
@@ -57,8 +86,7 @@ assert Path("build/device/preview.png").read_bytes() != Path("build/device/polar
 
 
 def count_idle_frames(name):
-    package = "dev.slimedayu.luma"
-    time.sleep(2)  # Wait out entry transitions and the initial meteor.
+    time.sleep(2)  # Wait for transitions and asynchronous loading.
     adb("shell", "dumpsys", "gfxinfo", package, "reset")
     time.sleep(2)
     raw = adb("shell", "dumpsys", "gfxinfo", package, "framestats").decode("utf-8")

@@ -32,6 +32,10 @@ final class Look {
     }
     static int alpha(int color,int a) { return (color&0xffffff)|(a<<24); }
 
+    int index() {
+        for(int i=0;i<ALL.length;i++) if(ALL[i]==this)return i;
+        throw new IllegalStateException("Unknown theme");
+    }
     static final int ORIGINAL=24;
     static final Look[] ALL={
         new Look("Перевал",0,0x101722,0xffb487,0x1e294b,0xff9972,0xffefbd,0x925876,0x101722),
