@@ -1,33 +1,36 @@
-# Luma FX 1.0 Beta 5
+# Luma FX 1.0 Beta 6
 
-[Скачать APK для Android](https://github.com/slimedayu-crypto/bye-dpi/releases/download/v1.0.0-beta5/Luma-FX-1.0-beta5.apk) · [Контрольные суммы](SHA256SUMS) · [Все 36 тем](../docs/gallery.png) · [JavaFX](../tools/javafx/)
+**[Скачать APK для Android](https://github.com/slimedayu-crypto/bye-dpi/releases/download/v1.0.0-beta6/Luma-FX-1.0-beta6.apk)** · [Контрольные суммы](SHA256SUMS) · [Переходы JavaFX](../docs/connection.webp) · [Все 36 пар](../docs/states.jpg)
 
-## Как перейти с Beta 4
+Установите новую версию поверх **Luma FX Beta 5**. Подпись и идентификатор приложения сохранены. Если на телефоне есть только Luma Beta 4, её можно оставить рядом и один раз повторить выбранные настройки в Luma FX. Перед подключением отключите соединение в старой версии.
 
-1. Оставьте прежнюю Luma на телефоне. Установите **Luma FX** с бирюзовым значком. Два приложения могут оставаться на устройстве одновременно.
-2. Сверьте настройки в старом приложении и повторите нужные параметры в Luma FX. Android не предоставляет новому пакету доступ к данным Beta 4. Перед подключением на новом приложении отключите старое соединение.
-3. В дальнейшем устанавливайте новые официальные APK поверх Luma FX, без удаления приложения и очистки данных. Идентификатор пакета `dev.slimedayu.luma.fx` и ключ подписи сохраняются. См. [проверку сертификата](../docs/updating.md).
+## Главный экран
 
-## Оформление
+Слева служба выключена, справа запущена. Снимки сделаны на эмуляторе Android 13.
 
 <p>
-  <img src="../docs/android13/device-preview.png" width="30%" alt="Luma FX на Android 13">
-  <img src="../docs/android13/device-themes.png" width="30%" alt="Галерея">
-  <img src="../docs/android13/device-balloons.png" width="30%" alt="Каппадокия">
+  <img src="../docs/android13/sunrise-vpn-off.png" width="42%" alt="Перевал до запуска VPN">
+  <img src="../docs/android13/sunrise-vpn-on.png" width="42%" alt="Рассвет после запуска VPN">
+</p>
+<p>
+  <img src="../docs/android13/polar-socks-off.png" width="42%" alt="Полюс до запуска SOCKS5">
+  <img src="../docs/android13/polar-socks-on.png" width="42%" alt="Северное сияние после запуска SOCKS5">
 </p>
 
-В правом верхнем углу нажмите название темы или откройте **Настройки → Оформление**. JavaFX-сцены состоят из фона и движущихся элементов. Пейзаж на телефоне работает без видео, звука и сети. Отключите «Анимацию», если хотите оставить статичную картинку.
+## Как посмотреть обе сцены
+
+На главном экране нажмите на название темы вверху справа. В галерее переключайте **Отключено** и **При подключении**. Это меняет только предпросмотр. Чтобы применить тему, нажмите на её миниатюру. Движение можно отключить отдельно. В таком режиме фоны будут меняться мгновенно.
 
 <p>
-  <img src="../docs/android13/device-polar.png" width="30%" alt="Полюс">
-  <img src="../docs/hanami.png" width="30%" alt="Ханами">
-  <img src="../docs/proxy.png" width="30%" alt="Адрес SOCKS5">
+  <img src="../docs/android13/device-themes.png" width="30%" alt="Два режима предпросмотра">
+  <img src="../docs/android13/balloons-static-off.png" width="30%" alt="Воздушные шары до старта">
+  <img src="../docs/android13/balloons-static-on.png" width="30%" alt="Воздушные шары в полёте">
 </p>
 
-## Проверка обновлений
+## Проверка обновления
 
-[Исходники релиза](https://github.com/slimedayu-crypto/bye-dpi/tree/a15170c2b847cac1ec0e3573be4e5714f5b4a35b) прошли [35 модульных и 3 инструментальных теста](https://github.com/slimedayu-crypto/bye-dpi/actions/runs/50846266154). На эмуляторе Android 13 в тестовом пакете проверен переход с кода версии 4 на 5 с сохранением режима SOCKS5 и темы «Полюс».
+[Сборка и тесты](https://github.com/slimedayu-crypto/bye-dpi/actions/runs/50963931413) · [Установка подписанного APK](https://github.com/slimedayu-crypto/bye-dpi/actions/runs/50964135420) · [Исходники релиза](https://github.com/slimedayu-crypto/bye-dpi/tree/v1.0.0-beta6)
 
-[Проверка подписанного APK](https://github.com/slimedayu-crypto/bye-dpi/actions/runs/50847014038) подтвердила совместную установку с Beta 4. Повторная установка подписанной Beta 5 поверх себя сохранила те же настройки. Снимки главной страницы, галереи, «Полюса» и «Каппадокии» получены из подписанной версии. За две секунды без нажатий в «Каппадокии» Android зарегистрировал 54 кадра с анимацией и 0 с отключённой анимацией. Это измерение на эмуляторе. На телефоне скорость зависит от устройства.
+На эмуляторе Android 13 поверх официальной Beta 5 установили подписанную Beta 6. После обновления проверили, что тема «Полюс» и режим SOCKS5 сохранились. Тесты также сравнили фон до запуска, после подключения и после остановки службы. Из области сравнения исключили текст и кнопку питания.
 
-[Предыдущая Luma Beta 4](https://github.com/slimedayu-crypto/bye-dpi/releases/tag/v1.0.0-beta4)
+[Предыдущая Luma FX Beta 5](https://github.com/slimedayu-crypto/bye-dpi/releases/tag/v1.0.0-beta5)

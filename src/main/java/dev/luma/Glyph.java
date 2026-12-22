@@ -82,11 +82,14 @@ class Glyph extends View {
         final int tint,ink;
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final ValueAnimator transition=new ValueAnimator();
+        private final Shader halo;
         private float state;
         Power(Screen c,Look look) {
             super(c);
             tint=look.light?look.sun:look.accent;
             ink=Color.luminance(tint)>.3f?look.ink:-1;
+            halo=new RadialGradient(50,50,50,new int[]{tint,alpha(tint,152),alpha(tint,0)},
+                    new float[]{0,.57f,1},Shader.TileMode.CLAMP);
             transition.setDuration(410);
             transition.setInterpolator(Motion.EASE);
             transition.addUpdateListener(v->{state=(float)v.getAnimatedValue();invalidate();});
@@ -114,14 +117,22 @@ class Glyph extends View {
             boolean spin=pending && ((Screen)getContext()).motion && isShown() && getWindowVisibility()==VISIBLE;
             float angle=spin?(SystemClock.uptimeMillis()%960L)*.375f:-90;
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(alpha(tint,32+(int)(32*state)));c.drawCircle(50,50,44,paint);
+            paint.setShader(halo);
+            paint.setAlpha(42+(int)(213*state));c.drawCircle(50,50,50,paint);
+            paint.setShader(null);
+            paint.setColor(alpha(tint,16+(int)(30*state)));c.drawCircle(50,50,44,paint);
             paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeWidth(1f);paint.setColor(alpha(tint,125));c.drawCircle(50,50,44,paint);
             paint.setColor(tint);paint.setStrokeWidth(2.25f);
             c.drawArc(6,6,94,94,angle,pending?105:state*360,false,paint);
-            paint.setStyle(Paint.Style.FILL);paint.setColor(tint);
+            paint.setStyle(Paint.Style.FILL);
+            int glass=0xff192439;
+            paint.setColor(alpha(mix(glass,tint,state),174+(int)(81*state)));
             c.drawCircle(50,50,36-2*state,paint);
-            paint.setStyle(Paint.Style.STROKE);paint.setColor(ink);paint.setStrokeWidth(3.2f);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setColor(alpha(tint,175));paint.setStrokeWidth(1.25f);
+            c.drawCircle(50,50,36-2*state,paint);
+            paint.setColor(mix(tint,ink,state));paint.setStrokeWidth(3.2f);
             c.drawArc(36,37,64,65,-53,286,false,paint);c.drawLine(50,33,50,49,paint);
             if (spin) postInvalidateOnAnimation();
         }

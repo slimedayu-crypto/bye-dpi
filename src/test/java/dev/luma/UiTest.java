@@ -111,19 +111,116 @@ public class UiTest {
         for (Look look:Look.ALL) {
             Scape.Frame asset=Scape.read(ui.getAssets(),look,false);
             assertTrue(look.name,asset.bytes()<=Scape.LIMIT);
-            assertEquals(800,asset.base.getWidth());
-            assertEquals(240,Scape.read(ui.getAssets(),look,true).base.getWidth());
+            assertEquals(1024,asset.base.getWidth());
+            assertEquals(845,asset.base.getHeight());
+            assertEquals(1024,asset.active.getWidth());
+            assertEquals(845,asset.active.getHeight());
+            assertFalse(look.name,asset.base.sameAs(asset.active));
+            assertEquals(400,Scape.read(ui.getAssets(),look,true).base.getWidth());
             LivingScene scene=asset.motion;
             frame.eraseColor(0);
             shifted.eraseColor(0);
-            scene.draw(new Canvas(frame),0);
-            scene.draw(new Canvas(shifted),1.23f);
+            scene.draw(new Canvas(frame),0,1);
+            scene.draw(new Canvas(shifted),1.23f,1);
             assertFalse(look.name,frame.sameAs(shifted));
             shifted.eraseColor(0);
-            scene.draw(new Canvas(shifted),24);
+            scene.draw(new Canvas(shifted),24,1);
             assertTrue(look.name,frame.sameAs(shifted));
         }
         frame.recycle();shifted.recycle();
+    }
+
+    private static int changePercent(Bitmap before,Bitmap after) {
+        int count=0,changed=0;
+        for(int y=0;y<before.getHeight();y+=4)for(int x=0;x<before.getWidth();x+=4){
+            int a=before.getPixel(x,y),b=after.getPixel(x,y);
+            int delta=Math.abs(Color.red(a)-Color.red(b))+Math.abs(Color.green(a)-Color.green(b))+
+                    Math.abs(Color.blue(a)-Color.blue(b));
+            if(delta>=36)changed++;
+            count++;
+        }
+        return 100*changed/count;
+    }
+
+    @Test public void allThemesRespondToServiceEvenWithAnimationsDisabled() throws IOException {
+        Bitmap contact=Bitmap.createBitmap(4*240,18*198,Bitmap.Config.ARGB_8888);
+        Canvas grid=new Canvas(contact);
+        Paint sampling=new Paint(Paint.FILTER_BITMAP_FLAG);
+        int min=100;
+        for(int i=0;i<Look.ALL.length;i++) {
+            Look theme=Look.ALL[i];
+            ui.p.put("theme",i);
+            ui.navigate(MainActivity.HOME);
+            try {
+                Bitmap before=capture(390,810);
+                Session.update(Session.Stage.STARTING);
+                Bitmap pending=capture(390,810);
+                // Crop out status text, buttons, header and clock, compare only the landscape.
+                Bitmap off=Bitmap.createBitmap(before,0,76,390,166);
+                assertTrue(theme.name,off.sameAs(Bitmap.createBitmap(pending,0,76,390,166)));
+                Session.update(Session.Stage.ON);
+                Bitmap after=capture(390,810);
+                Bitmap on=Bitmap.createBitmap(after,0,76,390,166);
+                int delta=changePercent(off,on);
+                min=Math.min(delta,min);
+                assertTrue(theme.name+" changed only "+delta+"%",delta>=15);
+                if(i<4)save(after,"connected"+i);
+                if(i==25) {save(before,"ground");save(after,"air");}
+                int x=(i%2)*480,y=(i/2)*198;
+                Rect source=new Rect(0,0,390,380);
+                grid.drawBitmap(before,source,new Rect(x,y,x+240,y+198),sampling);
+                grid.drawBitmap(after,source,new Rect(x+240,y,x+480,y+198),sampling);
+                Session.update(Session.Stage.STOPPING);
+                Session.update(Session.Stage.OFF);
+                Bitmap rest=capture(390,810);
+                assertTrue(theme.name,off.sameAs(Bitmap.createBitmap(rest,0,76,390,166)));
+                before.recycle();pending.recycle();after.recycle();rest.recycle();off.recycle();on.recycle();
+            } finally {Session.update(Session.Stage.OFF);}
+        }
+        System.out.println("Smallest landscape change "+min+"%");
+        save(contact,"states");
+        contact.recycle();
+    }
+
+    @Test public void previewsAreIndependentFromConnection() {
+        ui.navigate(MainActivity.THEMES);
+        Bitmap initial=capture(390,810);
+        assertTrue(target("При подключении").isSelected());
+        target("Отключено").performClick();
+        Bitmap idle=capture(390,810);
+        assertEquals(Session.Stage.OFF,Session.stage);
+        assertTrue(target("Отключено").isSelected());
+        assertTrue(changePercent(initial,idle)>6);
+        target("При подключении").performClick();
+        Bitmap restored=capture(390,810);
+        assertTrue(restored.sameAs(initial));
+        assertEquals(Session.Stage.OFF,Session.stage);
+        target("Полюс").performClick();
+        assertEquals(1,ui.a.index());
+        assertNotNull(target("Подключить"));
+        initial.recycle();idle.recycle();restored.recycle();
+    }
+
+    @Test public void interruptedTransitionSettlesWhenHidden() {
+        ui.p.put("motion",true);
+        ui.render(false);
+        Bitmap before=capture(390,810);
+        Atmosphere view=atmosphere();
+        view.onVisibilityAggregated(true);
+        view.onWindowFocusChanged(true);
+        assertTrue(view.isPlaying());
+        try {
+            Session.update(Session.Stage.ON);
+            view.onWindowFocusChanged(false);
+            assertFalse(view.isPlaying());
+            Bitmap after=capture(390,810);
+            assertTrue(changePercent(Bitmap.createBitmap(before,0,80,390,145),
+                Bitmap.createBitmap(after,0,80,390,145))>15);
+            view.onWindowFocusChanged(true);
+            Session.update(Session.Stage.OFF);
+            view.onVisibilityAggregated(false);
+            assertTrue(Bitmap.createBitmap(before,0,80,390,145).sameAs(Bitmap.createBitmap(capture(390,810),0,80,390,145)));
+        } finally {Session.update(Session.Stage.OFF);}
     }
 
     private Atmosphere atmosphere() {

@@ -13,7 +13,8 @@ final class Gallery extends BaseAdapter {
     final int current;
     final List<Integer> ids=new ArrayList<>();
     final ListView list;
-    ChoiceBar filters;
+    ChoiceBar filters,preview;
+    boolean lit=true;
 
     Gallery(MainActivity ui,LinearLayout parent) {
         this.ui=ui;palette=ui.a;current=ui.p.number("theme",0);
@@ -31,6 +32,12 @@ final class Gallery extends BaseAdapter {
         ui.toggle(ui.panel(header),"Анимация","Переходы, нажатия и пейзаж","motion",true,()->true);
         ui.gap(header,12);
         filters=ui.segments(header,new String[]{"Все","Новые","Светлые","Тёмные"},0,this::filter);
+        ui.gap(header,12);
+        preview=ui.add(header,new ChoiceBar(ui,new String[]{"Отключено","При подключении"},null,false,1,i->{
+            lit=i==1;
+            preview.select(i,true);
+            notifyDataSetChanged();
+        }));
         ui.gap(header,12);
         list.addHeaderView(header,null,false);
         list.setAdapter(this);
@@ -56,7 +63,7 @@ final class Gallery extends BaseAdapter {
         Tile(LinearLayout row) {
             box=ui.flex(row,ui.col(),W);
             ui.pad(box,4,4);
-            scene=ui.add(box,new Scape(ui,palette,true),F,105);
+            scene=ui.add(box,new Scape(ui,palette,true),F,123);
             scene.setBackground(ui.shape(palette.sky,13,0));scene.setClipToOutline(true);
             LinearLayout meta=ui.add(box,ui.row());ui.pad(meta,8,9);
             swatch=ui.add(meta,new View(ui),10,10);ui.gap(meta,7);
@@ -67,10 +74,11 @@ final class Gallery extends BaseAdapter {
         }
         void bind(int id) {
             box.setVisibility(id<0?View.INVISIBLE:View.VISIBLE);
-            if (id<0 || index==id) return;
-            index=id;
+            if (id<0) return;
             Look theme=Look.ALL[id];
-            scene.bind(theme);
+            scene.preview(theme,lit);
+            if (index==id) return;
+            index=id;
             boolean active=current==id;
             box.setSelected(active);box.setContentDescription(theme.name);
             check.setVisibility(active?View.VISIBLE:View.GONE);

@@ -14,7 +14,7 @@ final class LivingScene {
     LivingScene(AssetManager assets,String folder) throws IOException {
         int memory=0;
         try (DataInputStream in=new DataInputStream(new BufferedInputStream(assets.open(folder+"scene.bin")))) {
-            if (in.readInt()!=0x4c465801) throw new IOException("Unsupported scene");
+            if (in.readInt()!=0x4c465802) throw new IOException("Unsupported scene");
             int count=in.readUnsignedShort();
             if (count<1 || count>128) throw new IOException("Invalid layer count");
             sprites=new Bitmap[count];tracks=new Track[count];
@@ -33,9 +33,9 @@ final class LivingScene {
         size=memory;
     }
 
-    void draw(Canvas c,double seconds) {
+    void draw(Canvas c,double seconds,float power) {
         for(int i=0;i<tracks.length;i++){
-            Track t=tracks[i];t.seek(seconds);
+            Track t=tracks[i];t.seek(seconds,power);
             if(t.opacity<.004f) continue;
             Bitmap b=sprites[i];
             c.save();

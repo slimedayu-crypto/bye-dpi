@@ -45,7 +45,10 @@ if [[ -n "${LUMA_SIGNED:-}" ]]; then
     export LUMA_UPDATE="$LUMA_SIGNED"
     "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$LUMA_SIGNED" |
         grep -F 'certificate SHA-256 digest: e053ea0c2272868bb34d87d96fa941b8cf8608d166e1fb4271cfcf7fe1e3ee33'
-    adb install "$LUMA_SIGNED"
+    curl --fail --location --retry 2 --max-time 60 --silent --show-error \
+        https://github.com/slimedayu-crypto/bye-dpi/releases/download/v1.0.0-beta5/Luma-FX-1.0-beta5.apk -o build/previous-fx.apk
+    echo 'e80dd5899904d507248e9c2a30bf73323ee4cc62721b48b54fd866c2170f5313  build/previous-fx.apk' | sha256sum -c -
+    adb install build/previous-fx.apk
 else
     adb install build/outputs/apk/debug/Luma-debug.apk
     adb install build/outputs/apk/androidTest/debug/Luma-debug-androidTest.apk
